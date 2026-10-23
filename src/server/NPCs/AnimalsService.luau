@@ -278,6 +278,10 @@ local function ComputeAnimalScale(eggName: string, eggScale: number, animalName:
 	return (eggSize / animalSize) * AnimalsConfig.SCALE_MULTIPLIER
 end
 
+-- Public for AreaAnimalsService, so an animal broken out of an area egg is
+-- exactly the size (and worth) a hatch of that egg would have given.
+AnimalsService.ComputeAnimalScale = ComputeAnimalScale
+
 -- Memoized: a pure function of static replicated assets (egg/animal template
 -- bounding boxes never change at runtime), so it only ever needs computing
 -- once per species.

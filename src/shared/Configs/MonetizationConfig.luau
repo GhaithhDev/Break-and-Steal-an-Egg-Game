@@ -31,6 +31,18 @@ return {
 			Red = 3712827202,
 			Yellow = 3712827234,
 		},
+		-- Robux prices for the Pickaxe Shop (PickaxesService). Keys must match
+		-- PickaxesConfig.Items ids; the free default (Wooden) has no entry.
+		Pickaxes = {
+			Stone = 0,
+			Copper = 0,
+			Iron = 0,
+			Gold = 0,
+			Emerald = 0,
+			Diamond = 0,
+			Amethyst = 0,
+			Lava = 0,
+		},
 		Auras = {
 			Purple = 3712827272,
 			Red = 3712827290,

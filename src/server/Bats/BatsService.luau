@@ -37,7 +37,7 @@ local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 
 --//Services
 local AnimationService = require(ServerScriptService.Server.Animation.AnimationService)
-local CarryEggsService = require(ServerScriptService.Server.Eggs.CarryEggsService)
+local AreaAnimalsService = require(ServerScriptService.Server.Animals.AreaAnimalsService)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
 -- Injected in Start() from Services rather than require()d here - both are only
@@ -98,15 +98,15 @@ local function applyHits(swinger: Player, swingerRoot: BasePart)
 		end
 		hitRigs[rig] = true
 
-		-- Drop before the fling, the order catchTarget uses, so the eggs land
+		-- Drop before the fling, the order catchTarget uses, so the animal lands
 		-- where they were standing rather than where they end up. A no-op if
 		-- they weren't carrying anything - the fling lands either way, and the
 		-- empty return is what keeps the toast to people who actually lost some.
-		local dropped = CarryEggsService.ForceDropEggs(rig)
+		local dropped = AreaAnimalsService.ForceDrop(rig)
 		if #dropped == 1 then
-			Notify.Send(victim, "error", "You got hit and dropped your egg!")
+			Notify.Send(victim, "error", `You got hit and dropped your {dropped[1]}!`)
 		elseif #dropped > 1 then
-			Notify.Send(victim, "error", `You got hit and dropped {#dropped} eggs!`)
+			Notify.Send(victim, "error", `You got hit and dropped {#dropped} animals!`)
 		end
 
 		KnockbackService.RagdollAndKnockback(

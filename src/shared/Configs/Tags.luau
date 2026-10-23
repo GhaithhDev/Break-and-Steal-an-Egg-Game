@@ -3,6 +3,11 @@ local Tags = {}
 Tags.SellAnimalsPrompt = "SellAnimalsPrompt"
 Tags.SellAnimalsHitbox = "SellAnimalsHitbox"
 
+-- Map eggs a pickaxe can break (SpawnsEggsService tags them on spawn)
+Tags.AreaEgg = "AreaEgg"
+-- Animals broken out of an area egg, on the ground or carried (AreaAnimalsService)
+Tags.AreaAnimal = "AreaAnimal"
+
 Tags.Floaty = "Floaty"
 Tags.Shiny = "Shiny"
 Tags.RayBackground = "RayBackground"

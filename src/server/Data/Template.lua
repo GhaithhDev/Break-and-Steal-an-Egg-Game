@@ -25,6 +25,12 @@ local Template = {
 	-- so a player with nothing equipped is holding the Normal Bat.
 	EquippedBat = "",
 
+	-- PickaxesConfig.Items id of the pickaxe in hand ("" = PickaxesConfig.DEFAULT_PICKAXE).
+	-- Owned pickaxes live in OwnedPasses under the "Pickaxes" category (PickaxesService).
+	EquippedPickaxe = "",
+	-- HUD Auto Swing toggle: keep swinging the pickaxe while an egg is in range.
+	AutoSwing = true,
+
 	DiscoveredAnimals = {},
 	ClaimedIndexRewards = {}, -- keyed by animal name, one Cash/Speed claim each
 

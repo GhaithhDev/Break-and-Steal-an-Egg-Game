@@ -44,7 +44,7 @@ local ReplicatedTween = require(ReplicatedStorage.Shared.Modules.ReplicatedTween
 
 --//Services
 local AreaEggsService = require(ServerScriptService.Server.Eggs.AreaEggsService)
-local CarryEggsService = require(ServerScriptService.Server.Eggs.CarryEggsService)
+local AreaAnimalsService = require(ServerScriptService.Server.Animals.AreaAnimalsService)
 local EternalEggService = require(ServerScriptService.Server.Eggs.EternalEggService)
 local TreadmillService = require(ServerScriptService.Server.Plot.TreadmillService)
 local ZoneTrackerService = require(ServerScriptService.Server.Zones.ZoneTrackerService)
@@ -106,14 +106,14 @@ local function PullPlayersBack(borderPart: BasePart, groundY: number)
 		end
 
 		-- Being yanked across the map mid-steal is otherwise unexplained, and
-		-- the eggs they were carrying are gone with it - name the one when
+		-- the animal they were carrying is gone with it - name the one when
 		-- there was one, count them otherwise, so the loss reads as the event
 		-- rather than a bug.
-		local dropped = CarryEggsService.ForceDropEggs(character)
+		local dropped = AreaAnimalsService.ForceDrop(character)
 		if #dropped == 1 then
 			Notify.Send(player, "info", `Night fell - you dropped your {dropped[1]}!`)
 		elseif #dropped > 1 then
-			Notify.Send(player, "info", `Night fell - you dropped {#dropped} eggs!`)
+			Notify.Send(player, "info", `Night fell - you dropped {#dropped} animals!`)
 		else
 			Notify.Send(player, "info", "Night fell - you got pulled back!")
 		end
@@ -186,7 +186,7 @@ function NestResetService.RunNightEvent(scheduled: boolean?, eternalEggName: str
 	AreaEggsService.ResetAllNests(eternalEggName)
 	print("done resetting the nests at ")
 	task.wait()
-	AreaEggsService.ClearDroppedEggs()
+	AreaAnimalsService.ClearGroundAnimals()
 
 	-- The hold runs to an absolute deadline, not a flat wait after the reset:
 	-- the reset spreads its spawns over many frames and eats into the hold, so

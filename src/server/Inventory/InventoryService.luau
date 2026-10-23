@@ -19,7 +19,6 @@ local PartUtils = require(ReplicatedStorage.Shared.Packages.PartUtils)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local MountService = require(ServerScriptService.Server.Mount.MountService)
 local SpawnsEggsService = require(ServerScriptService.Server.Eggs.SpawnsEggsService)
-local TutorialService = require(ServerScriptService.Server.Tutorial.TutorialService)
 -- Injected in Start() from Services rather than require()d here - IndexService
 -- pulls in CurrencyService -> AnimalsService -> this module, so a require
 -- would cycle. Only read from GrantAnimal, which can't run before a profile
@@ -376,7 +375,6 @@ end
 function InventoryService.GrantAnimal(player: Player, animalName: string, scale: number)
 	IndexService.MarkDiscovered(player, animalName)
 	InventoryService.GrantAnimalWithId(player, HttpService:GenerateGUID(false), animalName, scale)
-	TutorialService.CompleteSection(player, "HatchEgg")
 end
 
 -- Same as GrantAnimal, but the caller supplies animalId instead of a fresh

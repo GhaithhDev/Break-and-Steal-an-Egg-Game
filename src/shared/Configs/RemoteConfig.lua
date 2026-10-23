@@ -66,6 +66,20 @@ return {
 		UnequipAnimal = { Name = "UnequipAnimal", Type = "Event" }, -- Client to server (animalId)
 		EquipBestAnimals = { Name = "EquipBestAnimals", Type = "Event" }, -- Client to server
 		UnequipAllAnimals = { Name = "UnequipAllAnimals", Type = "Event" }, -- Client to server
+		DropCarriedAnimal = { Name = "DropCarriedAnimal", Type = "Event" }, -- Client to server - drops the stolen animal being carried
+	},
+
+	Pickaxes = {
+		GetStatus = { Name = "GetPickaxesStatus", Type = "Function" }, -- () -> { Owned = { [id]: boolean }, Equipped = id }
+		BuyWithCash = { Name = "BuyPickaxeWithCash", Type = "Function" }, -- (pickaxeId) -> boolean
+		RequestRobuxPurchase = { Name = "RequestPickaxeRobuxPurchase", Type = "Event" }, -- Client to server (pickaxeId)
+		Equip = { Name = "EquipPickaxe", Type = "Function" }, -- (pickaxeId) -> boolean
+	},
+
+	Pickaxe = {
+		Swing = { Name = "PickaxeSwing", Type = "Event" }, -- C->S no args; S->nearby C (swingerUserId) to play the arm swing
+		HitEgg = { Name = "PickaxeHitEgg", Type = "Event" }, -- Client to server (eggModel) at the swing's impact
+		SetAutoSwing = { Name = "SetAutoSwing", Type = "Event" }, -- Client to server (enabled: boolean), persisted
 	},
 
 	Fuse = {

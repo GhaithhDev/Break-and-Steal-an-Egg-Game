@@ -1,9 +1,11 @@
 --//Services
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
+local Tags = require(ReplicatedStorage.Shared.Configs.Tags)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
@@ -15,7 +17,7 @@ local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local localPlayer = Players.LocalPlayer
 
-local CarryEggsController = {}
+local CarryAnimalsController = {}
 
 local mainGui: ScreenGui
 local dropButton: TextButton
@@ -24,16 +26,18 @@ local dropButton: TextButton
 -- call so only the current character's connections are ever live
 local characterTrove = Trove.new()
 
-local function IsEgg(instance: Instance): boolean
-	return instance:IsA("Model") and instance:GetAttribute("EggName") ~= nil and not instance:IsA("Tool")
+-- A stolen area animal (AreaAnimalsService tags it) - not an animal Tool,
+-- which also carries an AnimalName but is a Tool.
+local function IsCarriedAnimal(instance: Instance): boolean
+	return instance:IsA("Model") and CollectionService:HasTag(instance, Tags.AreaAnimal)
 end
 
--- The server parents every carried egg under the character, so counting those
+-- The server parents a stolen animal under the character, so counting those
 -- children is the whole carry state - there is no remote for it.
-local function CountCarriedEggs(character: Model): number
+local function CountCarriedAnimals(character: Model): number
 	local count = 0
 	for _, child in character:GetChildren() do
-		if IsEgg(child) then
+		if IsCarriedAnimal(child) then
 			count += 1
 		end
 	end
@@ -49,21 +53,18 @@ local function ListenToCharacter(character: Model)
 	characterTrove:Clean()
 
 	local function Refresh()
-		SetCarrying(CountCarriedEggs(character) > 0)
+		SetCarrying(CountCarriedAnimals(character) > 0)
 	end
 
 	Refresh()
 
 	characterTrove:Connect(character.ChildAdded, function(child)
-		if IsEgg(child) then
+		if IsCarriedAnimal(child) then
 			Refresh()
 		end
 	end)
-	-- Re-counts rather than clearing: with a carry capacity above 1, dropping
-	-- one of several would otherwise hide the drop button and the danger
-	-- corners while the rest are still welded on.
 	characterTrove:Connect(character.ChildRemoved, function(child)
-		if IsEgg(child) then
+		if IsCarriedAnimal(child) then
 			Refresh()
 		end
 	end)
@@ -78,14 +79,14 @@ local function ListenToCharacter(character: Model)
 	end)
 end
 
-function CarryEggsController.Start()
+function CarryAnimalsController.Start()
 	mainGui = UIRef.Main()
 	dropButton = mainGui:WaitForChild("Frames"):WaitForChild("DropEgg") :: TextButton
 	dropButton.Visible = false
 	local dropTextButton = dropButton:WaitForChild("TextButton")
 	if dropTextButton then
 		dropTextButton.Activated:Connect(function()
-			Net:RemoteEvent(RemoteConfig.Eggs.DropEgg.Name):FireServer()
+			Net:RemoteEvent(RemoteConfig.Animals.DropCarriedAnimal.Name):FireServer()
 		end)
 	end
 
@@ -95,4 +96,4 @@ function CarryEggsController.Start()
 	localPlayer.CharacterAdded:Connect(ListenToCharacter)
 end
 
-return CarryEggsController
+return CarryAnimalsController

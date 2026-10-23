@@ -7,9 +7,10 @@
 	table over TutorialInfoUpdated and shows the first section that isn't done.
 
 	The "active" section is that first unfinished one. Whenever it changes, the
-	section's activation hook runs once: the shop steps hand the player exactly the cash
-	their next purchase costs, and a step with nothing left to do (every trail owned,
-	reward on cooldown) completes itself so the tutorial can't stall.
+	section's activation hook runs once: BreakEgg puts the pickaxe in the player's hand,
+	the shop step hands the player exactly the cash their next pickaxe costs, and a step
+	with nothing left to do (every pickaxe owned, reward on cooldown) completes itself so
+	the tutorial can't stall.
 	Hooks that need other services take them from the Services table in Start rather
 	than require()ing them - most of those services require this one for CompleteSection.
 ]]
@@ -30,7 +31,7 @@ local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 -- Injected in Start() from the Services table (see header).
 local CurrencyService
 local DailyRewardsService
-local TrailsAndAurasService
+local PickaxesService
 
 -- One false per section in TutorialConfig.Sections, so the server and the client's
 -- order can't drift apart.
@@ -101,13 +102,17 @@ end
 -- Runs once when the section becomes the player's active one. A hook may complete
 -- its own section when there is nothing to do, which moves activation on again.
 local sectionActivated: { [string]: (Player) -> () } = {
-	BuyTrail = function(player)
-		local trailId, cost = TrailsAndAurasService.GetCheapestUnowned(player, "Trail")
-		if not trailId then
-			TutorialService.CompleteSection(player, "BuyTrail")
+	-- Breaking eggs reads as broken with the pickaxe sitting unselected in the hotbar
+	BreakEgg = function(player)
+		PickaxesService.EquipToHand(player)
+	end,
+	BuyPickaxe = function(player)
+		local pickaxeId, cost = PickaxesService.GetCheapestUnowned(player)
+		if not pickaxeId then
+			TutorialService.CompleteSection(player, "BuyPickaxe")
 			return
 		end
-		GrantCash(player, cost, "a new trail")
+		GrantCash(player, cost, "a better pickaxe")
 	end,
 	DailyReward = function(player)
 		if not DailyRewardsService.CanClaim(player) then
@@ -150,6 +155,13 @@ function GiveTutorialData(player: Player)
 	end
 end
 
+-- The section the player is on right now (nil once the tutorial is done or before
+-- it has started) - PickaxesService reads it to keep the pickaxe in hand through a
+-- respawn during BreakEgg.
+function TutorialService.GetActiveSection(player: Player): string?
+	return PlayersActiveSection[player.UserId]
+end
+
 function TutorialService.CompleteSection(player, sectionName)
 	if not Manager.GetData(player) or Manager.Get(player, "TutorialCompleted") then
 		return
@@ -180,7 +192,7 @@ end
 function TutorialService.Start(Services)
 	CurrencyService = Services.CurrencyService
 	DailyRewardsService = Services.DailyRewardsService
-	TrailsAndAurasService = Services.TrailsAndAurasService
+	PickaxesService = Services.PickaxesService
 
 	Net:Handle(RemoteConfig.Tutorial.GetTutorialData.Name, GiveTutorialData)
     Players.PlayerRemoving:Connect(function(player: Player)

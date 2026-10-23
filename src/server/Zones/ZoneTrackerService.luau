@@ -1,6 +1,6 @@
 --This service tracks which side of the map (Animals area or Bases area) each
 --player is on, and notifies the inventory service when a player crosses from
---Animals into Bases while carrying an egg, so that egg gets claimed.
+--Animals into Bases while carrying a stolen animal, so that animal gets claimed.
 
 --//Services
 local Players = game:GetService("Players")
@@ -19,7 +19,7 @@ local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 
 --//Services
 local FunnelAnalytics = require(ServerScriptService.Server.Analytics.FunnelAnalytics)
-local CarryEggsService = require(ServerScriptService.Server.Eggs.CarryEggsService)
+local AreaAnimalsService = require(ServerScriptService.Server.Animals.AreaAnimalsService)
 local InventoryService = require(ServerScriptService.Server.Inventory.InventoryService)
 local TutorialService = require(ServerScriptService.Server.Tutorial.TutorialService)
 
@@ -38,30 +38,29 @@ local function GetZone(rootPart: BasePart, borderZ: number): string
 	return ZoneConfig.Zones.Bases
 end
 
--- claims whatever eggs the rig is carrying (if any) into the player's
--- inventory instead of them staying carried/dropped. A full load is one run,
--- so it gets one toast, one flash and one confetti rather than five of each.
-local function ClaimCarriedEggIfAny(player: Player, rig: Model)
-	local eggs = CarryEggsService.ClaimCarriedEggs(rig)
-	if #eggs == 0 then
+-- claims whatever animal the rig is carrying (if any) into the player's
+-- inventory as a Tool they can place in their base, instead of it staying
+-- carried/dropped.
+local function ClaimCarriedAnimalIfAny(player: Player, rig: Model)
+	local animals = AreaAnimalsService.ClaimCarried(rig)
+	if #animals == 0 then
 		return
 	end
 
 	local firstName
-	for _, egg in eggs do
-		local eggName = egg:GetAttribute("EggName") or egg.Name
-		local eggScale = egg:GetAttribute("EggScale") or 1
-		FunnelAnalytics.LogEggStolen(player, egg:GetAttribute("Area"))
-		egg:Destroy()
+	for _, animal in animals do
+		local animalName = animal:GetAttribute("AnimalName") or animal.Name
+		local scale = animal:GetAttribute("Scale") or 1
+		FunnelAnalytics.LogEggStolen(player, animal:GetAttribute("Area"))
+		animal:Destroy()
 
-		firstName = firstName or eggName
-		InventoryService.GrantEgg(player, eggName, eggScale)
+		firstName = firstName or animalName
+		InventoryService.GrantAnimal(player, animalName, scale)
 	end
 
-	-- The world models vanish the instant they cross the border, so without
-	-- this the reward for a whole run is a few Tools quietly appearing in the
-	-- backpack.
-	local message = if #eggs == 1 then `Secured a {firstName}!` else `Secured {#eggs} eggs!`
+	-- The world model vanishes the instant it crosses the border, so without
+	-- this the reward is a Tool quietly appearing in the backpack.
+	local message = if #animals == 1 then `Stole a {firstName}!` else `Stole {#animals} animals!`
 	Notify.Send(player, "success", message)
 	Net:RemoteEvent(RemoteConfig.UIEffects.FlashScreen.Name):FireClient(player, "Green")
 	Net:RemoteEvent(RemoteConfig.Notifications.Confetti.Name):FireClient(player)
@@ -124,7 +123,7 @@ function ZoneTrackerService.Start(Services)
 				playerZones[player] = newZone
 
 				if oldZone == ZoneConfig.Zones.Animals and newZone == ZoneConfig.Zones.Bases then
-					ClaimCarriedEggIfAny(player, rig)
+					ClaimCarriedAnimalIfAny(player, rig)
 				end
 			end
 		end

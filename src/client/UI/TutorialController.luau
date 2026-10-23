@@ -7,10 +7,11 @@
 	overlay. The server (TutorialService) owns progress: it tells us which sections are
 	done over TutorialInfoUpdated and we show the first one that isn't.
 
-	Targets that can change under the player (nearest egg, the egg that's ready) are re-picked every TutorialConfig.TargetRefreshInterval seconds
-	from one RenderStepped loop, which also ticks the WaitEgg countdown.
+	Targets that can change under the player (the nearest unbroken egg, the nearest
+	animal waiting to be stolen) are re-picked every TutorialConfig.TargetRefreshInterval
+	seconds from one RenderStepped loop.
 
-	The UI sections (BuyTrail, DailyReward) are "flows": while
+	The UI sections (BuyPickaxe, DailyReward) are "flows": while
 	their frame is closed the arrow + beam lead to the shop stand (DailyRewards has no
 	stand, so it is opened outright and reopened if closed early); once it is open the
 	3D pointer stops and UIHighlightController spotlights the button to press. When the
@@ -19,6 +20,7 @@
 ]]
 
 --//Services
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -29,17 +31,16 @@ local Workspace = game:GetService("Workspace")
 local tutorialBeam = ReplicatedStorage.Shared.Assets.Tutorial.TutorialBeam
 
 --//Configs
+local PickaxesConfig = require(ReplicatedStorage.Shared.Configs.PickaxesConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
-local TrailsConfig = require(ReplicatedStorage.Shared.Configs.TrailsConfig)
+local Tags = require(ReplicatedStorage.Shared.Configs.Tags)
 local TutorialConfig = require(ReplicatedStorage.Shared.Configs.TutorialConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
-local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
 
 --//Controllers
 local DailyRewardsController = require(script.Parent.DailyRewardsController)
-local GrowingEggGuiController = require(script.Parent.Parent.Eggs.GrowingEggGuiController)
 local ObjectiveIndicatorController = require(script.Parent.ObjectiveIndicatorController)
 local PopupController = require(script.Parent.PopupController)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
@@ -107,45 +108,47 @@ local function GetBaseModel(): Model?
 	return playerBase:FindFirstChildWhichIsA("Model")
 end
 
--- Eggs sit inside nest models under Spawns.Eggs (dropped ones directly in the folder);
--- the egg model is the one carrying the EggName attribute.
+-- The closest area egg (SpawnsEggsService tags them) that can still be broken.
 local function NearestEgg(): Model?
 	local origin = CharacterPosition()
-	local functional = Workspace:FindFirstChild("Functional")
-	local spawns = functional and functional:FindFirstChild("Spawns")
-	local eggsFolder = spawns and spawns:FindFirstChild("Eggs")
-	if not origin or not eggsFolder then
+	if not origin then
 		return nil
 	end
 	local best: Model? = nil
 	local bestDistance = math.huge
-	for _, descendant in eggsFolder:GetDescendants() do
-		if descendant:IsA("Model") and descendant:GetAttribute("EggName") ~= nil then
-			local distance = (descendant:GetPivot().Position - origin).Magnitude
-			if distance < bestDistance then
-				best, bestDistance = descendant, distance
-			end
+	for _, egg in CollectionService:GetTagged(Tags.AreaEgg) do
+		if not egg:IsA("Model") or not egg:IsDescendantOf(Workspace) or egg:GetAttribute("Breaking") then
+			continue
+		end
+		local distance = (egg:GetPivot().Position - origin).Magnitude
+		if distance < bestDistance then
+			best, bestDistance = egg, distance
 		end
 	end
 	return best
 end
 
--- The egg growing in our base: a Ready one if there is one, else the first.
-local function GrowingEgg(): Model?
-	local folder = playerBase and playerBase:FindFirstChild("GrowingEggs")
-	if not folder then
+-- The closest animal lying on the ground waiting to be stolen - carried ones live
+-- under their thief's character, so only Spawns.AreaAnimals is looked at.
+local function NearestGroundAnimal(): Model?
+	local origin = CharacterPosition()
+	local functional = Workspace:FindFirstChild("Functional")
+	local spawns = functional and functional:FindFirstChild("Spawns")
+	local animalsFolder = spawns and spawns:FindFirstChild("AreaAnimals")
+	if not origin or not animalsFolder then
 		return nil
 	end
-	local first: Model? = nil
-	for _, egg in folder:GetChildren() do
-		if egg:IsA("Model") then
-			if egg:GetAttribute("Ready") then
-				return egg
+	local best: Model? = nil
+	local bestDistance = math.huge
+	for _, animal in animalsFolder:GetChildren() do
+		if animal:IsA("Model") then
+			local distance = (animal:GetPivot().Position - origin).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = animal, distance
 			end
-			first = first or egg
 		end
 	end
-	return first
+	return best
 end
 
 -- The client-spawned treadmill model, or its marker part before it exists.
@@ -193,21 +196,21 @@ local function CheapestForSale(items: { [string]: { CashCost: number } }, isForS
 	return bestId
 end
 
--- Aura/Trail.Trails.<trailId>.BuywithCash.<TextButton> (TrailsAndAurasController
--- hides the BuywithCash frame once owned).
-local function NextTrailButton(frame: Instance): GuiObject?
-	local list = frame:FindFirstChild("Trails")
-	local function buyFrame(id: string): GuiObject?
+-- PickaxesFrame.ScrollingFrame.<pickaxeId>.PurchaseButtons.Cash (PickaxesController
+-- hides the purchase buttons once owned).
+local function NextPickaxeButton(frame: Instance): GuiObject?
+	local list = frame:FindFirstChild("ScrollingFrame")
+	local function cashButton(id: string): GuiObject?
 		local card = list and list:FindFirstChild(id)
-		local buy = card and card:FindFirstChild("BuywithCash")
-		return if buy and buy:IsA("GuiObject") then buy else nil
+		local buttons = card and card:FindFirstChild("PurchaseButtons")
+		local cash = buttons and buttons:FindFirstChild("Cash")
+		return if cash and cash:IsA("GuiObject") then cash else nil
 	end
-	local id = CheapestForSale(TrailsConfig.Items, function(trailId)
-		local buy = buyFrame(trailId)
-		return buy ~= nil and buy.Visible
+	local id = CheapestForSale(PickaxesConfig.Items, function(pickaxeId)
+		local cash = cashButton(pickaxeId)
+		return cash ~= nil and cash.Visible
 	end)
-	local buy = id and buyFrame(id)
-	return buy and buy:FindFirstChildOfClass("TextButton")
+	return id and cashButton(id)
 end
 
 -- The frame's registered close button (PopupController's CloseButton ObjectValue), or
@@ -299,17 +302,14 @@ end
 -- What each section points at, and whether the indicator should box it (the base is
 -- the whole floor, so no box there).
 local sectionTargets: { [string]: () -> (Instance?, boolean) } = {
-	Steal = function()
+	BreakEgg = function()
 		return NearestEgg(), true
+	end,
+	Steal = function()
+		return NearestGroundAnimal(), true
 	end,
 	Escape = function()
 		return GetBaseModel().PrimaryPart, false
-	end,
-	PlaceEgg = function()
-		return GetBaseModel().PrimaryPart, false
-	end,
-	HatchEgg = function()
-		return GrowingEgg(), true
 	end,
 	PlacePet = function()
 		return GetBaseModel().PrimaryPart, false
@@ -331,13 +331,13 @@ type Flow = {
 }
 
 local sectionFlows: { [string]: Flow } = {
-	BuyTrail = {
-		Frame = "Aura/Trail",
+	BuyPickaxe = {
+		Frame = "PickaxesFrame",
 		Stand = function()
-			return ShopTarget("Aura & Trail Shop", "Aura/Trail")
+			return ShopTarget("PickaxesShop", "PickaxesFrame")
 		end,
 		Button = function(frame)
-			return frame and NextTrailButton(frame)
+			return frame and NextPickaxeButton(frame)
 		end,
 	},
 	DailyReward = {
@@ -415,19 +415,6 @@ local function Update()
 		nextTargetRefresh = now + TutorialConfig.TargetRefreshInterval
 		RefreshTarget()
 	end
-
-	if activeTutorial == "WaitEgg" then
-		local egg = GrowingEgg()
-		local secondsLeft = egg and GrowingEggGuiController.GetSecondsLeft(egg)
-		if not secondsLeft then
-			return -- no egg yet / billboard hasn't rendered; keep the static section text
-		end
-		if secondsLeft <= 0 then
-			tutorialText.Text = "Egg is ready!"
-		else
-			tutorialText.Text = `{TutorialConfig.Text.WaitEgg} {TimeFormat.FormatClock(secondsLeft)}`
-		end
-	end
 end
 
 local function OnSectionCompleted()
@@ -452,7 +439,7 @@ local function OnSectionCompleted()
 end
 
 -- Re-derives the active section from the progress table and shows it if it changed.
--- A section completed out of order (a trail bought during PlacePet) leaves the active
+-- A section completed out of order (a pickaxe bought during PlacePet) leaves the active
 -- one alone, so it isn't shown again.
 local function SyncActiveSection()
 	local previous = activeTutorial

@@ -2,23 +2,18 @@
 	EggGuardsService
 
 	Spawns one guard per Workspace.Functional.EggGuardsSpawnPositions part and
-	runs a simple 6-state behavior on top of PathfindingAgent:
+	runs a simple 5-state behavior on top of PathfindingAgent:
 
 	  Idle             -> arrived back at the spawn position; sleeping.
-	  WakingUp         -> just spotted an intruder/dropped egg from Idle;
-	                      stands still playing a one-shot wake-up animation
-	                      before it actually starts moving.
-	  Chasing          -> some alive player is carrying an egg from this
-	                      guard's area, wherever they are on the map; chase
-	                      the closest one, and drop the chase the instant they
-	                      no longer carry one (the leash in moveChasingGuard).
-	                      Everyone else is ignored.
-	  RetrievingEgg    -> no intruder, but a dropped egg is currently sitting
-	                      inside this guard's own territory (judged by live
-	                      position against the same floor part, not the egg's
-	                      origin Area attribute); walk to it and pick it up.
-	  ReturningToSpawn -> nothing to chase or retrieve (or already carrying a
-	                      retrieved egg home); walk back to the spawn position.
+	  WakingUp         -> just spotted an intruder from Idle; stands still
+	                      playing a one-shot wake-up animation before it
+	                      actually starts moving.
+	  Chasing          -> some alive player is carrying an animal stolen from
+	                      this guard's area (AreaAnimalsService), wherever they
+	                      are on the map; chase the closest one, and drop the
+	                      chase the instant they no longer carry one (the leash
+	                      in moveChasingGuard). Everyone else is ignored.
+	  ReturningToSpawn -> nothing to chase; walk back to the spawn position.
 	  Frozen           -> the FreezeGuards dev product (FreezeAll below): held
 	                      dead still under an ice crystal for FREEZE_DURATION,
 	                      then handed back to whatever mode it was in. Not a
@@ -28,27 +23,21 @@
 	"Territory" is a real place, not a label: the workspace.Functional
 	.SpawnEggFloors part named after the guard's Area attribute - that area's
 	walkable ground - judged in XZ with a height cap
-	(AreaEggsService.IsPositionInArea). It decides which dropped
-	eggs a guard retrieves; chasing isn't bounded by it.
+	(AreaEggsService.IsPositionInArea). Chasing isn't bounded by it.
 
 	Each mode has its own animation (state.animations, built per-guard at
-	spawn as "<GuardName>Sleep"/"Wakeup"/"Run"/"Walk" - RetrievingEgg reuses
-	the Walk clip); setMode swaps between them on every transition. A guard
-	only passes through WakingUp coming from Idle - one already moving
-	(ReturningToSpawn) that re-spots an intruder or a retrievable egg jumps
-	straight to Chasing/RetrievingEgg since it's already awake.
+	spawn as "<GuardName>Sleep"/"Wakeup"/"Run"/"Walk"); setMode swaps between
+	them on every transition. A guard only passes through WakingUp coming from
+	Idle - one already moving (ReturningToSpawn) that re-spots an intruder
+	jumps straight to Chasing since it's already awake.
 
-	Catching an intruder force-drops every egg they're carrying, wherever
-	they came from (CarryEggsService.ForceDropEggs), briefly stuns/knocks them
-	back, and puts them on this guard's CATCH_COOLDOWN so they aren't
+	Catching an intruder force-drops the animal they're carrying
+	(AreaAnimalsService.ForceDrop - it lands on the ground with its despawn
+	timer still running, free for anyone to steal again), briefly stuns/knocks
+	them back, and puts them on this guard's CATCH_COOLDOWN so they aren't
 	re-acquired the frame they hit the ground. The chase ends when the target
-	no longer carries one of this area's eggs - dropped, caught, or banked at
-	the Bases border by ZoneTrackerService. Any egg (voluntarily dropped or
-	force-dropped by a catch) that lands back inside the guard's own
-	territory gets picked up on a later think() and carried home - restocked
-	into the exact nest slot it originally came from via a "NestSlotIndex"
-	attribute threaded through every carry/drop hop (see
-	AreaEggsService.RestockNest).
+	no longer carries one of this area's animals - dropped, caught, or banked
+	at the Bases border by ZoneTrackerService.
 
 	Chasing is the one mode that doesn't use PathfindingAgent at all: a guard
 	entering it anchors its root and is driven straight at its target by
@@ -56,9 +45,9 @@
 	guard's own WalkSpeed. The aim point is predicted from a few frames of
 	tracked target positions plus the player's ping, because the position the
 	server reads for a client-owned character is always a little stale. The
-	same per-frame loop runs the leash, so dropping or banking the egg ends a
-	chase within one Heartbeat rather than one think.
-	RetrievingEgg/ReturningToSpawn still steer through PathfindingAgent, so
+	same per-frame loop runs the leash, so dropping or banking the animal ends
+	a chase within one Heartbeat rather than one think.
+	ReturningToSpawn still steers through PathfindingAgent, so
 	spawn/despawn/loop plumbing (shared with any future pathfinding NPC
 	service) still lives there; everything below is egg-guard-specific.
 ]]
@@ -86,7 +75,7 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 --//Services
 local AnimationService = require(ServerScriptService.Server.Animation.AnimationService)
 local AreaEggsService = require(ServerScriptService.Server.Eggs.AreaEggsService)
-local CarryEggsService = require(ServerScriptService.Server.Eggs.CarryEggsService)
+local AreaAnimalsService = require(ServerScriptService.Server.Animals.AreaAnimalsService)
 local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
 local PainPointOffersService = require(ServerScriptService.Server.Monetization.PainPointOffersService)
 
@@ -117,11 +106,6 @@ end
 ------------------------------------------------------------------------
 -- TERRITORY + CATCH COOLDOWN
 ------------------------------------------------------------------------
-
--- Is `position` inside this guard's territory (its area's SpawnEggFloors part).
-local function isInGuardArea(state, position: Vector3): boolean
-	return AreaEggsService.IsPositionInArea(position, state.area, 0, EggGuardsConfig.AREA_MAX_HEIGHT)
-end
 
 -- state.catchCooldowns: [rig Model] = os.clock() at which this guard may
 -- target it again. Lives on the guard's state rather than service-wide, so it
@@ -165,8 +149,8 @@ local function isValidTarget(state, root: BasePart, now: number): boolean
 	if isOnCatchCooldown(state, rig, now) then
 		return false
 	end
-	for _, egg in AreaEggsService.GetCarried(rig) do
-		if egg:GetAttribute("Area") == state.area then
+	for _, animal in AreaAnimalsService.GetCarried(rig) do
+		if animal:GetAttribute("Area") == state.area then
 			return true
 		end
 	end
@@ -418,39 +402,6 @@ local function getClosestIntruderRoot(state): BasePart?
 	return bestRoot
 end
 
--- Closest dropped egg that's currently sitting inside this guard's own
--- territory (isInGuardArea - the floor part, no exit slack since an egg
--- doesn't move) AND originally belongs to this guard's area - both have to
--- hold: a Lake egg dropped in the Forest fails the position check (it's not
--- physically home), and a Forest egg that gets dropped in Lake territory
--- (e.g. a Lake carrier caught while hauling it through) fails the origin
--- check (its nest isn't this guard's to restock into) - either way it's left
--- alone for a player to pick up instead.
-local function getClosestDroppedEggInArea(state): Model?
-	local bestEgg: Model? = nil
-	local bestDist = math.huge
-
-	for egg in AreaEggsService.DroppedEggs do
-		if not (egg.Parent and egg.PrimaryPart) then
-			continue
-		end
-		if egg:GetAttribute("Area") ~= state.area then
-			continue
-		end
-		if not isInGuardArea(state, egg.PrimaryPart.Position) then
-			continue
-		end
-
-		local dist = horizontalDistance(egg.PrimaryPart.Position, state.root.Position)
-		if dist < bestDist then
-			bestDist = dist
-			bestEgg = egg
-		end
-	end
-
-	return bestEgg
-end
-
 -- Alert cue for the player a freshly-woken guard just locked onto, followed by
 -- the chase-start cue only if that guard is still after them a second later.
 local function playWakeUpCues(state, target: BasePart)
@@ -488,10 +439,10 @@ local function catchTarget(state, target: BasePart)
 	-- Read before the drop clears it: the eggs' slowdown is part of why they
 	-- got caught, so the Speed offer below has to cover it. The slowest one is
 	-- what was actually setting their speed (see TreadmillService).
-	local carriedEgg = AreaEggsService.GetSlowestCarried(rig)
-	local carryModifier = CarrySpeedConfig.GetModifier(carriedEgg and carriedEgg:GetAttribute("Area"))
+	local carriedAnimal = AreaAnimalsService.GetSlowestCarried(rig)
+	local carryModifier = CarrySpeedConfig.GetModifier(carriedAnimal and carriedAnimal:GetAttribute("Area"))
 
-	CarryEggsService.ForceDropEggs(rig)
+	AreaAnimalsService.ForceDrop(rig)
 
 	-- A character mid-removal can briefly have no player - only a real player
 	-- has anyone to tell.
@@ -516,51 +467,6 @@ local function catchTarget(state, target: BasePart)
 	startCatchCooldown(state, rig)
 	state.target = nil
 	setMode(state, "ReturningToSpawn")
-end
-
--- Picks a dropped egg off the ground and carries it above the guard's head,
--- exactly like a player carrying an egg (CarryEggsService.CarryEgg's
--- existing isNPC path) - called once a RetrievingEgg guard gets close enough.
-local function pickUpEgg(state, egg: Model)
-	AreaEggsService.DroppedEggs[egg] = nil
-	if not CarryEggsService.CarryEgg(state.model, egg, true) then
-		-- Refused (a malformed egg, or this guard somehow already has one).
-		-- Put it back on the ground rather than leaving it owned by nobody,
-		-- and let the guard pick a fresh target next think().
-		AreaEggsService.DroppedEggs[egg] = true
-		state.retrieveEgg = nil
-		setMode(state, "ReturningToSpawn")
-		return
-	end
-	state.carriedEgg = egg
-	state.retrieveEgg = nil
-	setMode(state, "ReturningToSpawn")
-end
-
--- Hands a carried-home egg back to AreaEggsService to restock the exact nest
--- slot it originally came from - called once a carrying guard arrives home.
--- Uses the egg's own origin Area attribute (not state.area) to look up the
--- slot: a guard can end up retrieving an egg that started in a *different*
--- area's nest (e.g. a Forest carrier gets caught deep in Lake territory) -
--- NestSlotIndex is only meaningful within its origin area's slot array.
-local function deliverEggHome(state)
-	local egg = state.carriedEgg
-	state.carriedEgg = nil
-	if not egg then
-		return
-	end
-
-	local eggName = egg:GetAttribute("EggName") or egg.Name
-	local eggScale = egg:GetAttribute("EggScale") or 1
-	local eggArea = egg:GetAttribute("Area") or state.area
-	local nestSlotIndex = egg:GetAttribute("NestSlotIndex")
-
-	-- A guard only ever hauls the one egg it is retrieving, so claiming the
-	-- whole load is claiming just that one.
-	CarryEggsService.ClaimCarriedEggs(state.model)
-	egg:Destroy()
-
-	AreaEggsService.RestockNest(eggArea, nestSlotIndex, eggName, eggScale)
 end
 
 ------------------------------------------------------------------------
@@ -717,26 +623,9 @@ local function think(state)
 		return
 	end
 
-	-- A guard mid-delivery finishes the trip home before reacting to anything
-	-- else - no dropping a carried egg to go chase someone, even an intruder
-	-- walking right past it.
-	if state.carriedEgg then
-		if not state.carriedEgg.Parent then
-			state.carriedEgg = nil -- taken or destroyed out from under us
-		elseif horizontalDistance(root.Position, state.spawnPosition) <= EggGuardsConfig.ARRIVE_EPSILON then
-			deliverEggHome(state)
-			setMode(state, "Idle")
-			return
-		else
-			setMode(state, "ReturningToSpawn")
-			return
-		end
-	end
-
 	local target = getClosestIntruderRoot(state)
 	if target then
 		state.target = target
-		state.retrieveEgg = nil
 		if state.mode == "Idle" then
 			-- Only a freshly-idle guard needs the wake-up beat; one already
 			-- moving (ReturningToSpawn) or mid-wake-up-timeout is already awake.
@@ -752,22 +641,6 @@ local function think(state)
 		return
 	end
 	state.target = nil
-
-	local droppedEgg = getClosestDroppedEggInArea(state)
-	if droppedEgg then
-		state.retrieveEgg = droppedEgg
-		if state.mode == "Idle" then
-			setMode(state, "WakingUp")
-			state.wakeUntil = os.clock() + EggGuardsConfig.WAKEUP_DURATION
-			if state.humanoid then
-				state.humanoid.Jump = true
-			end
-		else
-			setMode(state, "RetrievingEgg")
-		end
-		return
-	end
-	state.retrieveEgg = nil
 
 	local distanceFromSpawn = horizontalDistance(root.Position, state.spawnPosition)
 
@@ -803,20 +676,7 @@ local function locomote(state)
 		return
 	end
 
-	if state.mode == "RetrievingEgg" then
-		local egg = state.retrieveEgg
-		if not (egg and egg.Parent and AreaEggsService.DroppedEggs[egg]) then
-			state.retrieveEgg = nil -- gone (picked up by a player, or vanished) - next think() re-decides
-			return
-		end
-
-		local eggPosition = egg.PrimaryPart.Position
-		if horizontalDistance(eggPosition, root.Position) <= EggGuardsConfig.RETRIEVE_DISTANCE then
-			pickUpEgg(state, egg)
-			return
-		end
-		PathfindingAgent.MoveToward(state, eggPosition, { repathDistance = EggGuardsConfig.REPATH_DISTANCE })
-	elseif state.mode == "ReturningToSpawn" then
+	if state.mode == "ReturningToSpawn" then
 		PathfindingAgent.MoveToward(state, state.spawnPosition, { repathDistance = EggGuardsConfig.REPATH_DISTANCE })
 	else -- Idle or WakingUp: hold position (Idle's facing tween is handled in setMode, not here)
 		PathfindingAgent.StopPath(state)
@@ -995,8 +855,6 @@ local function spawnEggGuardAt(part: BasePart)
 	state.mode = "Idle"
 	state.model:SetAttribute("Mode", "Idle")
 	state.target = nil
-	state.retrieveEgg = nil
-	state.carriedEgg = nil
 	state.catchCooldowns = {}
 	state.spawnPosition = part.Position
 	state.spawnCFrame = part.CFrame

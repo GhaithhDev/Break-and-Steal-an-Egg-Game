@@ -307,7 +307,7 @@ function TrailsAndAurasService.Start(Services)
 	-- reports the item as equipped and the shop's refresh shows it that way.
 	-- entry.Key doubles as the remote category name getEquippedKey takes.
 	for _, entry in {
-		{ Key = "Trail", Message = "You can now buy a new trail!", Config = TrailsConfig, GamePassCategory = "Trails", TutorialSection = "BuyTrail" },
+		{ Key = "Trail", Message = "You can now buy a new trail!", Config = TrailsConfig, GamePassCategory = "Trails" },
 		{ Key = "Aura", Message = "You can now buy a new aura!", Config = AurasConfig, GamePassCategory = "Auras" },
 	} do
 		AffordabilityService.Register(entry.Key, entry.Message, function(player)

@@ -149,6 +149,7 @@ end
 function AffordNoticeController.Start()
 	local hub = workspace:WaitForChild("Map"):WaitForChild("Hub")
 	WatchShop(hub, "Aura & Trail Shop", { "Trail", "Aura" })
+	WatchShop(hub, "PickaxesShop", { "Pickaxe" })
 end
 
 return AffordNoticeController

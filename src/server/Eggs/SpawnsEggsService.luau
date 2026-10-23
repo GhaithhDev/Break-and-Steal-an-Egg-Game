@@ -1,11 +1,11 @@
 --//Services
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
-local CarryEggsService =  nil
+local CollectionService = game:GetService("CollectionService")
 
 --//Configs
 local EggsConfig = require(ReplicatedStorage.Shared.Configs.EggsConfig)
 local InventoryConfig = require(ReplicatedStorage.Shared.Configs.InventoryConfig)
+local Tags = require(ReplicatedStorage.Shared.Configs.Tags)
 local WeightConfig = require(ReplicatedStorage.Shared.Configs.WeightConfig)
 local WorldConfig = require(ReplicatedStorage.Shared.Configs.WorldConfig)
 local GroundHeight = WorldConfig.GroundHeight
@@ -14,12 +14,15 @@ local IsTesting = false
 local ModelUtils = require(ReplicatedStorage.Shared.Packages.ModelUtils)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local PartUtils = require(ReplicatedStorage.Shared.Packages.PartUtils)
-local ProximityPromptsUtils = require(ReplicatedStorage.Shared.Packages.ProximityPromptsUtils)
-local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Assets
 local EggModels = ReplicatedStorage.Shared.Assets.Eggs
 local NestModel = ReplicatedStorage.Shared.Assets.NestModel:FindFirstChildWhichIsA("Model")
+local Gradients = ReplicatedStorage.Shared.Assets.Gradients
+local AreaEggGuiTemplate = ReplicatedStorage.Shared.Assets:FindFirstChild("AreaEggGui") :: BillboardGui?
+if not AreaEggGuiTemplate then
+    warn("SpawnsEggsService: no ReplicatedStorage.Shared.Assets.AreaEggGui - area eggs spawn without their info billboard")
+end
 
 local SpawnsEggsService = {}
 
@@ -86,8 +89,7 @@ function SpawnsEggsService.GetEggWeight(eggName: string, eggScale: number): numb
 end
 
 -- AlwaysOnTop so the egg reads through terrain and props from across the map.
--- Only for eggs lying on the ground - CarryEggsService strips it on pickup.
--- Named SecretHighlight for every rarity - CarryEggsService strips it by that name.
+-- Named SecretHighlight for every rarity.
 local function AddRarityHighlight(eggModel: Model, color: Color3)
     local highlight = Instance.new("Highlight")
     highlight.Name = "SecretHighlight"
@@ -99,33 +101,72 @@ local function AddRarityHighlight(eggModel: Model, color: Color3)
     highlight.Parent = eggModel
 end
 
-local function AddCarryPrompt(eggModel: Model)
+-- Area eggs are broken with a pickaxe (BreakEggsService) rather than carried:
+-- health lives on the egg as replicated attributes, the AreaEgg tag is what
+-- the client's pickaxe targeting looks for, and every egg gets its own copy of
+-- the Assets.AreaEggGui billboard (name / rarity / health bar).
+local function UpdateEggGuiHealth(gui: BillboardGui, health: number, maxHealth: number)
+    local healthBar = gui:FindFirstChild("HealthBar", true) :: Frame?
+    if not healthBar then
+        return
+    end
+    local fraction = if maxHealth > 0 then math.clamp(health / maxHealth, 0, 1) else 0
+    healthBar.Visible = health < maxHealth
+    local fill = healthBar:FindFirstChild("Fill") :: Frame?
+    if fill then
+        fill.Size = UDim2.fromScale(fraction, 1)
+    end
+    local healthText = healthBar:FindFirstChild("HealthText") :: TextLabel?
+    if healthText then
+        healthText.Text = `{NumberFormat.Format(math.max(math.ceil(health), 0))} / {NumberFormat.Format(maxHealth)}`
+    end
+end
+
+local function AddEggGui(eggModel: Model, eggName: string)
+    local template = AreaEggGuiTemplate
     local part = eggModel.PrimaryPart or eggModel:FindFirstChildWhichIsA("BasePart", true)
-    if not part then
+    if not (template and part) then
         return
     end
 
-    local prompt = ProximityPromptsUtils.Create()
-    prompt.Name = "CarryPrompt"
-    prompt.ActionText = EggsConfig.CARRY_PROMPT_ACTION_TEXT
-    prompt.ObjectText = eggModel.Name
-    prompt.HoldDuration = EggsConfig.CARRY_PROMPT_HOLD_DURATION
-    prompt.MaxActivationDistance = EggsConfig.CARRY_PROMPT_MAX_DISTANCE
-    prompt.RequiresLineOfSight = false
-    prompt.Parent = part
+    local rarity = EggsConfig.Eggs[eggName].Rarity
+    local gui = template:Clone()
+    gui.Adornee = part
 
-    local carryPromptTrove = Trove.new()
-    carryPromptTrove:Add(prompt.Triggered:Connect(function(player: Player)
-        if CarryEggsService then
-            CarryEggsService.ValidatePlayerCarryEgg(player, eggModel)
-        end
-    end))
-
-    local function clearPromptTrove()
-        carryPromptTrove:Destroy()
+    local eggNameLabel = gui:FindFirstChild("EggName", true) :: TextLabel?
+    if eggNameLabel then
+        eggNameLabel.Text = eggName
     end
-    eggModel.Destroying:Connect(clearPromptTrove)
-    prompt.Destroying:Connect(clearPromptTrove)
+    local rarityLabel = gui:FindFirstChild("Rarity", true) :: TextLabel?
+    if rarityLabel then
+        rarityLabel.Text = rarity
+        local gradient = Gradients:FindFirstChild(rarity)
+        if gradient then
+            gradient:Clone().Parent = rarityLabel
+        end
+    end
+
+    -- Sit the billboard just above the egg whatever size it was scaled to
+    local _, size = eggModel:GetBoundingBox()
+    gui.StudsOffsetWorldSpace = Vector3.new(0, size.Y / 2 + EggsConfig.EGG_GUI_HEIGHT_OFFSET, 0)
+
+    UpdateEggGuiHealth(gui, eggModel:GetAttribute("Health"), eggModel:GetAttribute("MaxHealth"))
+    gui.Parent = part
+
+    eggModel:GetAttributeChangedSignal("Health"):Connect(function()
+        UpdateEggGuiHealth(gui, eggModel:GetAttribute("Health"), eggModel:GetAttribute("MaxHealth"))
+    end)
+end
+
+local function MakeBreakable(eggModel: Model, eggName: string)
+    local maxHealth = EggsConfig.GetEggMaxHealth(eggName)
+    eggModel:SetAttribute("MaxHealth", maxHealth)
+    eggModel:SetAttribute("Health", maxHealth)
+    -- Server time it appeared, so clients can grow a brand new egg in
+    -- (EggBreakFXController) without doing it to one that merely streamed in
+    eggModel:SetAttribute("SpawnedAt", workspace:GetServerTimeNow())
+    AddEggGui(eggModel, eggName)
+    CollectionService:AddTag(eggModel, Tags.AreaEgg)
 end
 
 function SpawnsEggsService.SpawnEgg(eggName: string, eggScale: number, spawnPosition: Vector3, addNest: boolean?, area: string?, scaleFraction: number?): Model?
@@ -162,7 +203,9 @@ function SpawnsEggsService.SpawnEgg(eggName: string, eggScale: number, spawnPosi
     if highlightColor then
         AddRarityHighlight(eggModel, highlightColor)
     end
-    AddCarryPrompt(eggModel)
+    if area then
+        MakeBreakable(eggModel, eggName)
+    end
 
     return eggModel
 end
@@ -246,8 +289,7 @@ local function TestEggs()
     end
 end
 
-function SpawnsEggsService.Start(Services)
-    CarryEggsService = Services.CarryEggsService
+function SpawnsEggsService.Start()
     TestEggs()
 end
 

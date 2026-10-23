@@ -59,11 +59,10 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 --//Services
 local AffordabilityService = require(ServerScriptService.Server.Currency.AffordabilityService)
 local AnimationService = require(ServerScriptService.Server.Animation.AnimationService)
--- The carried-egg registry, read straight off AreaEggsService rather than
--- through CarryEggsService: that one requires this service (to ask for a
--- WalkSpeed recompute the moment a carry starts or ends), so requiring it back
--- would close a cycle. AreaEggsService owns the table either way.
-local AreaEggsService = require(ServerScriptService.Server.Eggs.AreaEggsService)
+-- The carried-animal registry. AreaAnimalsService takes this service by
+-- injection (it asks for a WalkSpeed recompute the moment a carry starts or
+-- ends), so requiring it here doesn't close a cycle.
+local AreaAnimalsService = require(ServerScriptService.Server.Animals.AreaAnimalsService)
 local CurrencyService = require(ServerScriptService.Server.Currency.CurrencyService)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
@@ -122,9 +121,9 @@ end
 -- WalkSpeed
 ------------------------------------------------------------------------
 
--- How much the eggs they're escaping with slow them, by the area the harshest
--- one came from (CarrySpeedConfig). 1 for empty hands, and for an egg whose
--- area has no entry configured.
+-- How much the animal they're escaping with slows them, by the area it came
+-- from (CarrySpeedConfig). 1 for empty hands, and for an area with no entry
+-- configured.
 --
 -- Deliberately the slowest egg rather than the product of all of them: the
 -- carry-capacity upgrade is bought to haul more per run, and stacking 0.6 five
@@ -132,11 +131,11 @@ end
 -- curve is tuned around escaping an area's guard while carrying its egg, and
 -- that stays true whether you hold one or five.
 local function GetCarrySpeedModifier(character: Model): number
-	local egg = AreaEggsService.GetSlowestCarried(character)
-	if not egg then
+	local animal = AreaAnimalsService.GetSlowestCarried(character)
+	if not animal then
 		return 1
 	end
-	return CarrySpeedConfig.GetModifier(egg:GetAttribute("Area"))
+	return CarrySpeedConfig.GetModifier(animal:GetAttribute("Area"))
 end
 
 local function ApplyWalkSpeed(player: Player)
