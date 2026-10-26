@@ -295,6 +295,24 @@ function AreaEggsService.IsPositionInArea(position: Vector3, area: string, paddi
     return true
 end
 
+-- A random point on the top surface of `area`'s floor, at least `edgeMargin`
+-- studs in from every edge (or the centre line, on a floor too narrow for
+-- that). Built on the floor's own axes, so a rotated floor still works. nil
+-- for an area with no floor part.
+function AreaEggsService.GetRandomFloorPoint(area: string, edgeMargin: number): Vector3?
+    local floor = AreaEggsService.GetAreaFloor(area)
+    if not floor then
+        return nil
+    end
+
+    local floorSize = floor.Size
+    local halfX = math.max(0, floorSize.X / 2 - edgeMargin)
+    local halfZ = math.max(0, floorSize.Z / 2 - edgeMargin)
+    local localX = (math.random() * 2 - 1) * halfX
+    local localZ = (math.random() * 2 - 1) * halfZ
+    return floor.CFrame:PointToWorldSpace(Vector3.new(localX, floorSize.Y / 2, localZ))
+end
+
 -- Places a fresh egg back into the nest slot it originally came from (see
 -- the NestSlotIndex attribute every area egg carries). No-ops if the slot can't be found - a rare edge case, not worth
 -- a fallback that could reintroduce a retrieval loop.

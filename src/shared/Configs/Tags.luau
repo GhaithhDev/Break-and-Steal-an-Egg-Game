@@ -7,6 +7,9 @@ Tags.SellAnimalsHitbox = "SellAnimalsHitbox"
 Tags.AreaEgg = "AreaEgg"
 -- Animals broken out of an area egg, on the ground or carried (AreaAnimalsService)
 Tags.AreaAnimal = "AreaAnimal"
+-- A base's double pen door Model (children Left/Right, each pivoted on its
+-- hinge), tagged on the PlotLevel templates in ServerStorage.
+Tags.PenDoor = "PenDoor"
 
 Tags.Floaty = "Floaty"
 Tags.Shiny = "Shiny"

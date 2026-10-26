@@ -2,39 +2,38 @@
 	EggGuardsService
 
 	Spawns one guard per Workspace.Functional.EggGuardsSpawnPositions part and
-	runs a simple 5-state behavior on top of PathfindingAgent:
+	runs a simple 3-state behavior on top of PathfindingAgent:
 
-	  Idle             -> arrived back at the spawn position; sleeping.
-	  WakingUp         -> just spotted an intruder from Idle; stands still
-	                      playing a one-shot wake-up animation before it
-	                      actually starts moving.
-	  Chasing          -> some alive player is carrying an animal stolen from
-	                      this guard's area (AreaAnimalsService), wherever they
-	                      are on the map; chase the closest one, and drop the
-	                      chase the instant they no longer carry one (the leash
-	                      in moveChasingGuard). Everyone else is ignored.
-	  ReturningToSpawn -> nothing to chase; walk back to the spawn position.
-	  Frozen           -> the FreezeGuards dev product (FreezeAll below): held
-	                      dead still under an ice crystal for FREEZE_DURATION,
-	                      then handed back to whatever mode it was in. Not a
-	                      decision think() can make - only FreezeAll enters it
-	                      and only thawGuard leaves it.
+	  Wandering -> nothing to chase; walk to a random point on this guard's
+	               territory, stand for a short random pause, pick the next
+	               point, repeat. The default mode - and the way home after a
+	               chase, since every point it picks is on its own floor.
+	  Chasing   -> some alive player is carrying an animal stolen from this
+	               guard's area (AreaAnimalsService), wherever they are on the
+	               map; chase the closest one, and drop the chase the instant
+	               they no longer carry one (the leash in moveChasingGuard).
+	               Everyone else is ignored.
+	  Frozen    -> the FreezeGuards dev product (FreezeAll below): held dead
+	               still under an ice crystal for FREEZE_DURATION, then handed
+	               back to whatever mode it was in. Not a decision think() can
+	               make - only FreezeAll enters it and only thawGuard leaves it.
 
 	"Territory" is a real place, not a label: the workspace.Functional
 	.SpawnEggFloors part named after the guard's Area attribute - that area's
 	walkable ground - judged in XZ with a height cap
-	(AreaEggsService.IsPositionInArea). Chasing isn't bounded by it.
+	(AreaEggsService.IsPositionInArea). It's where the guard wanders; chasing
+	isn't bounded by it. A guard whose area has no floor part warns once at
+	spawn and stands still between chases.
 
 	Each mode has its own animation (state.animations, built per-guard at
-	spawn as "<GuardName>Sleep"/"Wakeup"/"Run"/"Walk"); setMode swaps between
-	them on every transition. A guard only passes through WakingUp coming from
-	Idle - one already moving (ReturningToSpawn) that re-spots an intruder
-	jumps straight to Chasing since it's already awake.
+	spawn: "<GuardName>Run" for Chasing, "<GuardName>Walk" for Wandering);
+	setMode swaps between them on every transition. A wander pause just stops
+	the Walk clip and resumes it when the guard sets off again.
 
 	Catching an intruder force-drops the animal they're carrying
 	(AreaAnimalsService.ForceDrop - it lands on the ground with its despawn
-	timer still running, free for anyone to steal again), briefly stuns/knocks
-	them back, and puts them on this guard's CATCH_COOLDOWN so they aren't
+	timer still running, free for anyone to steal again), briefly stuns them
+	and shoves them a fixed distance toward the bases, and puts them on this guard's CATCH_COOLDOWN so they aren't
 	re-acquired the frame they hit the ground. The chase ends when the target
 	no longer carries one of this area's animals - dropped, caught, or banked
 	at the Bases border by ZoneTrackerService.
@@ -47,7 +46,7 @@
 	server reads for a client-owned character is always a little stale. The
 	same per-frame loop runs the leash, so dropping or banking the animal ends
 	a chase within one Heartbeat rather than one think.
-	ReturningToSpawn still steers through PathfindingAgent, so
+	Wandering still steers through PathfindingAgent, so
 	spawn/despawn/loop plumbing (shared with any future pathfinding NPC
 	service) still lives there; everything below is egg-guard-specific.
 ]]
@@ -268,12 +267,9 @@ end
 
 -- Stops the outgoing mode's animation and resumes the incoming one, via the
 -- per-mode animation names built once in state.animations at spawn time
--- (state.animations.Idle = "<GuardName>Sleep", etc.) - a plain lookup instead
--- of special-casing "moving vs idle" now that each of the 5 moving/idle modes
--- has its own animation. Frozen is the exception: it has no clip of its own
--- and instead holds the outgoing one mid-pose (see below). Idle also owns a
--- facing tween (see below), started/cancelled here alongside the animation
--- swap so both always agree on current mode.
+-- (state.animations.Chasing = "<GuardName>Run", etc.) - a plain lookup.
+-- Frozen is the exception: it has no clip of its own and instead holds the
+-- outgoing one mid-pose (see below).
 local function setMode(state, newMode: string)
 	if state.mode == newMode then return end
 
@@ -313,12 +309,14 @@ local function setMode(state, newMode: string)
 		end
 	end
 
-	-- Leaving Idle (e.g. a new carrier shows up mid-tween) cancels any
-	-- still-running facing tween instead of letting it keep steering the rig
-	-- while it's supposed to be chasing/returning.
-	if previousMode == "Idle" and state.facingTween then
-		ReplicatedTween.Cancel(state.facingTween)
-		state.facingTween = nil
+	-- Every entry into Wandering (after a chase, a catch, a thaw) starts a
+	-- fresh walk from wherever the guard now stands. Clearing the pause too
+	-- matters: the swap above just resumed the Walk clip, and a leftover pause
+	-- would hold the guard still while it plays.
+	if newMode == "Wandering" then
+		state.wanderTarget = nil
+		state.wanderStartedAt = nil
+		state.wanderPauseUntil = nil
 	end
 
 	-- Only Chasing is in the per-frame chase set - a frozen guard mustn't be
@@ -346,20 +344,6 @@ local function setMode(state, newMode: string)
 		--ModelUtils.UnAnchorModel(state.model)
 		state.root.Anchored = false
 		state.lastPathTarget = nil -- path from wherever it actually stopped, not from a stale target
-	end
-
-	-- Turns the guard to match its spawn point's original facing instead of
-	-- leaving it stuck facing whichever way it happened to be walking when
-	-- it arrived. Only rotation is tweened - the goal CFrame shares the
-	-- guard's current position, so TweenService only slerps the orientation.
-	if newMode == "Idle" then
-		local root = state.root
-		local targetCFrame = CFrame.new(root.Position) * (state.spawnCFrame - state.spawnCFrame.Position)
-		state.facingTween = ReplicatedTween.Tween(
-			root,
-			TweenInfo.new(EggGuardsConfig.RETURN_FACING_TWEEN_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
-			{ CFrame = targetCFrame }
-		)
 	end
 end
 
@@ -402,9 +386,9 @@ local function getClosestIntruderRoot(state): BasePart?
 	return bestRoot
 end
 
--- Alert cue for the player a freshly-woken guard just locked onto, followed by
--- the chase-start cue only if that guard is still after them a second later.
-local function playWakeUpCues(state, target: BasePart)
+-- Alert cue for the player a guard just started chasing, followed by the
+-- chase-start cue only if that guard is still after them a moment later.
+local function playChaseCues(state, target: BasePart)
 	local player = Players:GetPlayerFromCharacter(target.Parent)
 	if not player then return end
 
@@ -412,27 +396,24 @@ local function playWakeUpCues(state, target: BasePart)
 	playLocalSound:FireClient(player, "Alert")
 
 	task.delay(EggGuardsConfig.CHASE_START_SOUND_DELAY, function()
-		if state.target == target and player.Parent and (state.mode == "Chasing" or state.mode == "WakingUp") then
+		if state.target == target and player.Parent and state.mode == "Chasing" then
 			playLocalSound:FireClient(player, "ChaseStart")
 		end
 	end)
 end
 
 -- The guard's base chase speed (studs/s), before stepChase's distance bonus.
--- WalkSpeed still comes off the Humanoid even though the Humanoid isn't
--- moving anything: it's where each species' speed is authored (the Goose is
--- deliberately faster than the Chicken).
+-- Each species' speed is authored as its template Humanoid's WalkSpeed (the
+-- Goose is deliberately faster than the Chicken), captured at spawn as
+-- state.chaseSpeed - the live Humanoid walks at WANDER_SPEED on its floor.
 local function getChaseSpeed(state): number
-	return (state.humanoid and state.humanoid.WalkSpeed or 16) * EggGuardsConfig.CHASE_SPEED_MULTIPLIER
+	return (state.chaseSpeed or 16) * EggGuardsConfig.CHASE_SPEED_MULTIPLIER
 end
 
--- Ragdolls/knocks the target back, force-drops whatever egg they're carrying,
--- puts them on this guard's catch cooldown and sends the guard straight home
--- - called once a Chasing guard gets within CATCH_DISTANCE. Only carriers are
--- ever chased, and the carrier drops every egg wherever it came from. A
--- foreign-area egg then just lies there for a player to pick
--- back up - getClosestDroppedEggInArea's origin check means this guard never
--- tries to restock it into a nest that isn't its own.
+-- Ragdolls/shoves the target toward the bases, force-drops whatever animal
+-- they're carrying, puts them on this guard's catch cooldown and sends the
+-- guard back to wandering - called once a Chasing guard gets within
+-- CATCH_DISTANCE. Only carriers are ever chased.
 local function catchTarget(state, target: BasePart)
 	local rig = target.Parent :: Model
 
@@ -453,11 +434,14 @@ local function catchTarget(state, target: BasePart)
 		PainPointOffersService.OfferSpeed(victim, getChaseSpeed(state), carryModifier, PainPointOffersConfig.CAUGHT_PROMPT_DELAY)
 	end
 
-	KnockbackService.RagdollAndKnockback(
+	-- A fixed shove toward the bases rather than away from the guard: away
+	-- from the guard could point off the edge of the map.
+	KnockbackService.RagdollAndPush(
 		rig,
-		state.root.Position,
-		EggGuardsConfig.KNOCKBACK_FORCE,
-		EggGuardsConfig.KNOCKBACK_UPWARD_FORCE,
+		EggGuardsConfig.KNOCKBACK_DIRECTION,
+		EggGuardsConfig.KNOCKBACK_DISTANCE,
+		EggGuardsConfig.KNOCKBACK_PUSH_TIME,
+		EggGuardsConfig.KNOCKBACK_ARC_HEIGHT,
 		EggGuardsConfig.STUN_DURATION
 	)
 
@@ -466,7 +450,7 @@ local function catchTarget(state, target: BasePart)
 	-- still standing on top of.
 	startCatchCooldown(state, rig)
 	state.target = nil
-	setMode(state, "ReturningToSpawn")
+	setMode(state, "Wandering")
 end
 
 ------------------------------------------------------------------------
@@ -498,7 +482,7 @@ local function moveChasingGuard(state, deltaTime: number)
 	-- stepChase iterates is fine and is exactly what catchTarget does below.
 	if not isValidTarget(state, target, os.clock()) then
 		state.target = nil
-		setMode(state, "ReturningToSpawn")
+		setMode(state, "Wandering")
 		return
 	end
 
@@ -616,52 +600,95 @@ local function think(state)
 	-- blocking, same as the crowd-exclude reasoning in PathfindingAgent.
 	state._losParams = PathfindingAgent.BuildLosParams(state.model, { eggGuardsFolder })
 
-	-- Holding the one-shot Wakeup animation - stand still until it's done,
-	-- then fall through below to actually start chasing (or stand down, if
-	-- the target vanished mid-wake-up).
-	if state.mode == "WakingUp" and os.clock() < state.wakeUntil then
-		return
-	end
-
 	local target = getClosestIntruderRoot(state)
 	if target then
 		state.target = target
-		if state.mode == "Idle" then
-			-- Only a freshly-idle guard needs the wake-up beat; one already
-			-- moving (ReturningToSpawn) or mid-wake-up-timeout is already awake.
-			setMode(state, "WakingUp")
-			state.wakeUntil = os.clock() + EggGuardsConfig.WAKEUP_DURATION
-			if state.humanoid then
-				state.humanoid.Jump = true -- one hop, timed with the Wakeup animation
-			end
-			playWakeUpCues(state, target)
-		else
-			setMode(state, "Chasing")
+		if state.mode ~= "Chasing" then
+			playChaseCues(state, target)
 		end
+		setMode(state, "Chasing")
 		return
 	end
 	state.target = nil
 
-	local distanceFromSpawn = horizontalDistance(root.Position, state.spawnPosition)
-
-	-- Hysteresis, not a single threshold: arriving uses the tight
-	-- ARRIVE_EPSILON, but once Idle, only a drift past the wider
-	-- LEAVE_SPAWN_DISTANCE sends it back out - otherwise a guard settling
-	-- right at the edge of ARRIVE_EPSILON flips modes every think tick.
-	if state.mode == "Idle" then
-		if distanceFromSpawn > EggGuardsConfig.LEAVE_SPAWN_DISTANCE then
-			setMode(state, "ReturningToSpawn")
-		end
-	elseif distanceFromSpawn <= EggGuardsConfig.ARRIVE_EPSILON then
-		setMode(state, "Idle")
-	else
-		setMode(state, "ReturningToSpawn")
-	end
+	setMode(state, "Wandering")
 end
 
 ------------------------------------------------------------------------
 -- LOCOMOTE: move (runs more often than think)
 ------------------------------------------------------------------------
+
+-- A random point on this guard's floor, preferring one at least
+-- WANDER_MIN_DISTANCE away so a pause isn't followed by a one-step shuffle.
+-- Gives up after a few rolls (a small floor may have no such point) and takes
+-- the last one. nil when the area has no floor part.
+local function pickWanderTarget(state): Vector3?
+	local point: Vector3? = nil
+	for _ = 1, 5 do
+		point = AreaEggsService.GetRandomFloorPoint(state.area, EggGuardsConfig.WANDER_EDGE_MARGIN)
+		if not point or horizontalDistance(point, state.root.Position) >= EggGuardsConfig.WANDER_MIN_DISTANCE then
+			break
+		end
+	end
+	return point
+end
+
+-- Stands the guard still at (or near) its wander point for a random pause.
+-- The Walk clip stops for the duration - walking in place reads worse than
+-- the bind pose.
+local function startWanderPause(state)
+	state.wanderTarget = nil
+	state.wanderStartedAt = nil
+	state.wanderPauseUntil = os.clock()
+		+ EggGuardsConfig.WANDER_PAUSE_MIN
+		+ math.random() * (EggGuardsConfig.WANDER_PAUSE_MAX - EggGuardsConfig.WANDER_PAUSE_MIN)
+	PathfindingAgent.StopPath(state)
+	AnimationService.Stop(state.model, state.animations.Wandering)
+end
+
+local function wander(state)
+	local now = os.clock()
+
+	if state.wanderPauseUntil then
+		if now < state.wanderPauseUntil then
+			PathfindingAgent.StopPath(state)
+			return
+		end
+		state.wanderPauseUntil = nil
+		AnimationService.Resume(state.model, state.animations.Wandering)
+	end
+
+	if not state.wanderTarget then
+		state.wanderTarget = pickWanderTarget(state)
+		state.wanderStartedAt = now
+		if not state.wanderTarget then
+			PathfindingAgent.StopPath(state) -- no floor to wander on
+			return
+		end
+	end
+
+	-- A chase can end anywhere on the map. Off its own floor the guard hurries
+	-- home at its chase speed, and the give-up clock doesn't run - the walk
+	-- home takes as long as it takes. On the floor it strolls.
+	local isHome = AreaEggsService.IsPositionInArea(state.root.Position, state.area, 0, EggGuardsConfig.AREA_MAX_HEIGHT)
+	if state.humanoid then
+		state.humanoid.WalkSpeed = if isHome then EggGuardsConfig.WANDER_SPEED else state.chaseSpeed
+	end
+	if not isHome then
+		state.wanderStartedAt = now
+	end
+
+	-- Arrived, or stuck on something long enough that it's never going to.
+	if
+		horizontalDistance(state.wanderTarget, state.root.Position) <= EggGuardsConfig.ARRIVE_EPSILON
+		or now - state.wanderStartedAt >= EggGuardsConfig.WANDER_MAX_WALK_TIME
+	then
+		startWanderPause(state)
+		return
+	end
+
+	PathfindingAgent.MoveToward(state, state.wanderTarget, { repathDistance = EggGuardsConfig.REPATH_DISTANCE })
+end
 
 local function locomote(state)
 
@@ -676,11 +703,7 @@ local function locomote(state)
 		return
 	end
 
-	if state.mode == "ReturningToSpawn" then
-		PathfindingAgent.MoveToward(state, state.spawnPosition, { repathDistance = EggGuardsConfig.REPATH_DISTANCE })
-	else -- Idle or WakingUp: hold position (Idle's facing tween is handled in setMode, not here)
-		PathfindingAgent.StopPath(state)
-	end
+	wander(state)
 end
 
 ------------------------------------------------------------------------
@@ -696,8 +719,8 @@ local frozenGuards: { [any]: boolean } = {} -- states frozen by FreezeAll, each 
 -- the config for why not a uniform scale). Server-side the rig is always in
 -- its bind pose - animations only ever play on clients - so this is the
 -- upright, standing box, oriented to the root's yaw: exactly the frame the
--- crystal should sit in. A sleeping guard is lying down inside it on the
--- client, which the padding comfortably covers.
+-- crystal should sit in. A mid-stride pose on the client is comfortably
+-- covered by the padding.
 local function spawnIceCrystal(state)
 	local template = IceCrystalTemplate.PrimaryPart or IceCrystalTemplate:FindFirstChildWhichIsA("BasePart")
 	if not template then
@@ -758,9 +781,8 @@ local function meltIceCrystal(state)
 	end)
 end
 
--- Hands one guard back to its pre-freeze mode - an Idle guard goes straight
--- back to sleeping with no Walk blip - then re-decides on the spot rather
--- than waiting a think: 15 seconds is plenty for the intruder to have left,
+-- Hands one guard back to its pre-freeze mode, then re-decides on the spot
+-- rather than waiting a think: 15 seconds is plenty for the intruder to have left,
 -- the egg to have been taken, etc. The crystal always melts, even for a
 -- guard that despawned mid-freeze and so no longer has a mode to restore.
 local function thawGuard(state)
@@ -769,7 +791,7 @@ local function thawGuard(state)
 	if not (state._alive and state.model.Parent) or state.mode ~= "Frozen" then
 		return
 	end
-	setMode(state, state.modeBeforeFreeze or "ReturningToSpawn")
+	setMode(state, state.modeBeforeFreeze or "Wandering")
 	pcall(think, state)
 end
 
@@ -852,19 +874,22 @@ local function spawnEggGuardAt(part: BasePart)
 		registry = guardStates,
 	})
 
-	state.mode = "Idle"
-	state.model:SetAttribute("Mode", "Idle")
+	state.chaseSpeed = if state.humanoid then state.humanoid.WalkSpeed else nil
+	state.mode = "Wandering"
+	state.model:SetAttribute("Mode", "Wandering")
 	state.target = nil
+	state.wanderTarget = nil
+	state.wanderStartedAt = nil
+	state.wanderPauseUntil = nil
 	state.catchCooldowns = {}
-	state.spawnPosition = part.Position
-	state.spawnCFrame = part.CFrame
 	state.area = area
 
-	-- Territory is the area's floor part; without one this guard can't tell
-	-- which dropped eggs are home, so it never retrieves any. Spawned anyway -
-	-- it starts working the moment the floor is authored, no code change needed.
+	-- Territory is the area's floor part; without one there's nowhere to
+	-- wander, so this guard stands at its spawn point between chases. Spawned
+	-- anyway - it starts wandering the moment the floor is authored, no code
+	-- change needed.
 	if not AreaEggsService.GetAreaFloor(area) then
-		warn(`EggGuardsService: "{part.Name}" guards {area}, which has no workspace.Functional.SpawnEggFloors.{area} part - it will never retrieve eggs`)
+		warn(`EggGuardsService: "{part.Name}" guards {area}, which has no workspace.Functional.SpawnEggFloors.{area} part - it will stand still between chases`)
 	end
 
 	task.delay(EggGuardsConfig.RECORD_Y_AFTER,function()
@@ -874,33 +899,23 @@ local function spawnEggGuardAt(part: BasePart)
 	end)
 	
 	state.animations = {
-		Idle = state.model.Name .. "Sleep",
-		WakingUp = state.model.Name .. "Wakeup",
+		Wandering = state.model.Name .. "Walk",
 		Chasing = state.model.Name .. "Run",
-		RetrievingEgg = state.model.Name .. "Walk",
-		ReturningToSpawn = state.model.Name .. "Walk",
 	}
 	local thinkInterval = EggGuardsConfig.THINK_INTERVAL_MIN
 		+ math.random() * (EggGuardsConfig.THINK_INTERVAL_MAX - EggGuardsConfig.THINK_INTERVAL_MIN)
 
-	-- Warm up all 5 tracks once (forces them to load, and lets late joiners
+	-- Warm up every track once (forces them to load, and lets late joiners
 	-- replay them correctly) then immediately silence them; explicitly resume
-	-- Idle to match the starting state.mode - setMode only fires Play/Stop
-	-- calls on an actual transition, so without this nothing would be
-	-- playing at all until the first state change.
-	local ANIMATION_LOOPED = { Idle = true, WakingUp = false, Chasing = true, RetrievingEgg = true, ReturningToSpawn = true }
-	local ANIMATION_PRIORITY = {
-		Idle = Enum.AnimationPriority.Idle,
-		WakingUp = Enum.AnimationPriority.Action,
-		Chasing = Enum.AnimationPriority.Movement,
-		RetrievingEgg = Enum.AnimationPriority.Movement,
-		ReturningToSpawn = Enum.AnimationPriority.Movement,
-	}
-	for mode, animationName in state.animations do
-		AnimationService.Play(state.model, animationName, ANIMATION_LOOPED[mode], ANIMATION_PRIORITY[mode])
+	-- Wandering's to match the starting state.mode - setMode only fires
+	-- Play/Stop calls on an actual transition, so without this nothing would
+	-- be playing at all until the first state change. Both looped, both
+	-- Movement priority.
+	for _, animationName in state.animations do
+		AnimationService.Play(state.model, animationName, true, Enum.AnimationPriority.Movement)
 		AnimationService.Stop(state.model, animationName)
 	end
-	AnimationService.Resume(state.model, state.animations.Idle)
+	AnimationService.Resume(state.model, state.animations.Wandering)
 
 	pcall(think, state) -- set a correct initial state before the loop starts
 	task.spawn(PathfindingAgent.RunLoop, state, think, locomote, thinkInterval, EggGuardsConfig.LOCOMOTION_STEP)
