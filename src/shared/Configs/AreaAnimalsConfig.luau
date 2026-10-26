@@ -33,9 +33,7 @@ AreaAnimalsConfig.CARRY_HEIGHT_ABOVE_ROOT = 3
 -- How far in front of the carrier a dropped animal lands
 AreaAnimalsConfig.DROP_OFFSET = 3
 
--- Studs between the top of an animal and the centre of its despawn countdown
--- (before the model is scaled - it scales with it). Clears the stats billboard,
--- which fills the first ~4 studs above the animal's head.
-AreaAnimalsConfig.TIMER_GUI_HEIGHT_OFFSET = 5
+-- Seconds a freshly broken-out animal takes to fade in after its egg poofs
+AreaAnimalsConfig.FADE_IN_TIME = 0.5
 
 return AreaAnimalsConfig

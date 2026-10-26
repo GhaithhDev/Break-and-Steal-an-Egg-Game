@@ -179,16 +179,31 @@ local function GetRig(player: Player): Model?
 	return rig
 end
 
+-- `base`'s bounding box shrunk on X/Z by GrowingEggsConfig.EDGE_PADDING plus
+-- `inset`: the box's CFrame and the half-extents left (never negative).
+local function GetBaseInterior(base: Model, inset: number?): (CFrame, number, number)
+	local cframe, size = base:GetBoundingBox()
+	local margin = GrowingEggsConfig.EDGE_PADDING + (inset or 0)
+	return cframe, math.max(size.X / 2 - margin, 0), math.max(size.Z / 2 - margin, 0)
+end
+
 -- Is `position` inside `base`'s bounding box, kept back from the edge by
 -- GrowingEggsConfig.EDGE_PADDING (X/Z only) - identical check to
 -- GrowingEggsService.IsWithinBase, duplicated here rather than requiring
 -- that service (which would create a require cycle, since GrowingEggsService
 -- already requires AnimalsService).
 local function IsWithinBase(base: Model, position: Vector3): boolean
-	local cframe, size = base:GetBoundingBox()
+	local cframe, halfX, halfZ = GetBaseInterior(base)
 	local relative = cframe:PointToObjectSpace(position)
-	return math.abs(relative.X) <= size.X / 2 - GrowingEggsConfig.EDGE_PADDING
-		and math.abs(relative.Z) <= size.Z / 2 - GrowingEggsConfig.EDGE_PADDING
+	return math.abs(relative.X) <= halfX and math.abs(relative.Z) <= halfZ
+end
+
+-- The nearest point to `position` that's inside `base` and at least `inset`
+-- studs further in than IsWithinBase asks (X/Z only, Y kept).
+local function ClampIntoBase(base: Model, position: Vector3, inset: number): Vector3
+	local cframe, halfX, halfZ = GetBaseInterior(base, inset)
+	local relative = cframe:PointToObjectSpace(position)
+	return cframe:PointToWorldSpace(Vector3.new(math.clamp(relative.X, -halfX, halfX), relative.Y, math.clamp(relative.Z, -halfZ, halfZ)))
 end
 
 -- Glues a Trail to `part` (own copy of GrowingEggsService.AddPartTrail's
@@ -370,9 +385,7 @@ end
 -- Retries a few times if a pick fails to ground-snap (e.g. lands over a
 -- hole/prop), falling back to `fallback` if every attempt fails.
 local function PickWanderTarget(base: Model, excludeModel: Instance, fallback: Vector3): Vector3
-	local cframe, size = base:GetBoundingBox()
-	local halfX = math.max(size.X / 2 - GrowingEggsConfig.EDGE_PADDING, 0)
-	local halfZ = math.max(size.Z / 2 - GrowingEggsConfig.EDGE_PADDING, 0)
+	local cframe, halfX, halfZ = GetBaseInterior(base)
 
 	for _ = 1, AnimalsConfig.WANDER_MAX_ATTEMPTS do
 		local localPoint = Vector3.new((math.random() * 2 - 1) * halfX, 0, (math.random() * 2 - 1) * halfZ)
@@ -423,22 +436,24 @@ end
 
 -- Kicks off the just-placed celebration (see AnimalsConfig.HAPPY_*): laps
 -- around `player` at run speed, hopping, wearing a HappyBubbleGui. Skipped
--- when the owner isn't around to be circled - the animal just starts out
+-- when the owner isn't in the base to be circled - the animal just starts out
 -- idle like any other.
 local function StartHappy(state, player: Player)
 	local humanoid = state.humanoid
 	local character = player.Character
 	local ownerRoot = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not (humanoid and ownerRoot) then
-		return
-	end
-	if horizontalDistance(ownerRoot.Position, state.spawnCenter) > AnimalsConfig.HAPPY_MAX_DISTANCE then
+	local base = GetBase(state.plotFolder)
+	if not (humanoid and ownerRoot and base) or not IsWithinBase(base, ownerRoot.Position) then
 		return
 	end
 
+	local agentRadius = getAgentRadius(state.model)
 	state.happyOwnerRoot = ownerRoot
+	state.happyCenter = ownerRoot.Position
 	state.happyUntil = os.clock() + AnimalsConfig.HAPPY_DURATION
-	state.happyRadius = AnimalsConfig.HAPPY_CIRCLE_RADIUS + getAgentRadius(state.model)
+	state.happyRadius = AnimalsConfig.HAPPY_CIRCLE_RADIUS + agentRadius
+	-- How far the lap's centre keeps from the base edge so the whole animal stays on it
+	state.happyEdgeInset = state.happyRadius + agentRadius
 	state.happyDirection = if math.random() < 0.5 then 1 else -1
 	state.normalJumpPower = humanoid.JumpPower
 
@@ -470,6 +485,7 @@ end
 
 local function EndHappy(state)
 	state.happyOwnerRoot = nil
+	state.happyCenter = nil
 	if state.happyBubble then
 		state.happyBubble:Destroy()
 		state.happyBubble = nil
@@ -487,11 +503,26 @@ local function EndHappy(state)
 		+ math.random() * (AnimalsConfig.WANDER_INTERVAL_MAX - AnimalsConfig.WANDER_INTERVAL_MIN)
 end
 
+-- Leaving the base doesn't end it (see GetHappyCenter) - only the owner's
+-- character going away does.
 local function IsHappyOwnerStillHere(state): boolean
 	local ownerRoot = state.happyOwnerRoot
-	return ownerRoot ~= nil
-		and ownerRoot.Parent ~= nil
-		and horizontalDistance(ownerRoot.Position, state.spawnCenter) <= AnimalsConfig.HAPPY_MAX_DISTANCE
+	return ownerRoot ~= nil and ownerRoot.Parent ~= nil
+end
+
+-- What the lap goes round: the owner while they're in the base, otherwise the
+-- last spot they stood in it - the animal never follows them out. Pulled in
+-- from the base edge far enough for the whole lap to stay on the base.
+local function GetHappyCenter(state): Vector3
+	local base = GetBase(state.plotFolder)
+	if not base then
+		return state.happyCenter
+	end
+	local ownerPosition = state.happyOwnerRoot.Position
+	if IsWithinBase(base, ownerPosition) then
+		state.happyCenter = ownerPosition
+	end
+	return ClampIntoBase(base, state.happyCenter, state.happyEdgeInset)
 end
 
 -- Steers toward a point HAPPY_LEAD_ANGLE further round the circle, re-aimed
@@ -506,7 +537,7 @@ local function LocomoteHappy(state)
 		return
 	end
 
-	local center = ownerRoot.Position
+	local center = GetHappyCenter(state)
 	local fromCenter = state.root.Position - center
 	local angle = if fromCenter.X * fromCenter.X + fromCenter.Z * fromCenter.Z > 0.01
 		then math.atan2(fromCenter.Z, fromCenter.X)

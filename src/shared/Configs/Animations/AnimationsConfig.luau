@@ -152,6 +152,7 @@ return {
 	PlayerTreadmillRun = "rbxassetid://913376220",
 	Carry = "rbxassetid://140504368597624",
 	BatSwing = "rbxassetid://86249763798042",
+	PickaxeSwing = "rbxassetid://90366144682546",
 
 	-- Rider pose while mounted.
 	RiderSitR15 = "rbxassetid://113419599338742",

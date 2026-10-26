@@ -92,6 +92,30 @@ function ModelUtils.DisableDescendantsCollision(model: Model, canQuery: boolean)
 	end
 end
 
+-- Welds every non-primary BasePart of `model` to its PrimaryPart, unanchored
+-- and massless, so moving the primary moves the whole model as one rigid
+-- piece. The welds are named `weldName` and found again by that name on a
+-- later call, so re-welding the same model reuses them instead of stacking
+-- duplicates. PrimaryPart itself is left as it was - the caller decides
+-- whether it stays anchored. Returns the welded parts.
+function ModelUtils.WeldPartsToPrimary(model: Model, weldName: string): { BasePart }
+	local primaryPart = model.PrimaryPart
+	local parts: { BasePart } = {}
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") and part ~= primaryPart then
+			table.insert(parts, part)
+			local weld = part:FindFirstChild(weldName) or Instance.new("WeldConstraint")
+			weld.Name = weldName
+			weld.Part0 = primaryPart
+			weld.Part1 = part
+			weld.Parent = part
+			part.Anchored = false
+			part.Massless = true
+		end
+	end
+	return parts
+end
+
 -- Drives `model`'s pivot from its current CFrame to `targetCFrame` over
 -- `duration` seconds via RunService.Heartbeat, using CFrame:Lerp (correct
 -- position lerp + rotation slerp) with TweenService:GetValue purely for the

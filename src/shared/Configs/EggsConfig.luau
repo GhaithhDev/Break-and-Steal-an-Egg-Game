@@ -519,10 +519,10 @@ EggsConfig.SCALE_ROLL_LUCK_EXPONENT = 0.5
 -- How much bigger a nest's visible horizontal size is than the egg it holds
 EggsConfig.NEST_SCALE_MULTIPLIER = 1.25
 
--- Fraction of picked EggScale a "not yet grown" egg visually renders at -
--- nest, dropped, carried, backpack Tool, and freshly-placed-in-base all start
--- here; only a placed egg growing in a base climbs from this up to 1.0 (see
--- GrowingEggsConfig).
+-- Fraction of picked EggScale a "not yet grown" egg visually renders at - a
+-- backpack Tool (daily/playtime rewards...) and a freshly-placed-in-base egg
+-- start here; only a placed egg growing in a base climbs from this up to 1.0
+-- (see GrowingEggsConfig). Area eggs in nests skip it and spawn full grown.
 EggsConfig.BABY_SCALE_FRACTION = 0.4
 
 -- Minimum gap (studs) a nest's footprint keeps from any neighbouring nest, prop

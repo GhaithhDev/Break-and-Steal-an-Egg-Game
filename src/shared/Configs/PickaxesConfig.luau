@@ -21,6 +21,12 @@
 	effects - is the same for every pickaxe.
 ]]
 
+--//Services
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+--//Configs
+local AnimationsConfig = require(ReplicatedStorage.Shared.Configs.Animations.AnimationsConfig)
+
 local PickaxesConfig = {}
 
 export type Item = {
@@ -154,18 +160,19 @@ PickaxesConfig.Tool = {
 PickaxesConfig.Swing = {
 	Enabled = true,
 	-- The built-in swing moves only the right arm and needs no upload.
-	WindUp = 0.15, -- seconds lifting the pickaxe back over the shoulder
-	Strike = 0.08, -- seconds striking down; the egg is hit when this ends
+	WindUp = 0.2, -- seconds lifting the pickaxe back over the shoulder
+	Strike = 0.1, -- seconds striking down; the egg is hit when this ends
 	Recover = 0.25, -- seconds bouncing off the egg and settling back
 
-	-- Or use your own uploaded animation instead ("" = the built-in swing).
-	-- Uploaded animations only play in games owned by whoever uploaded them.
-	AnimationId = "rbxassetid://79542385645488",
-	Speed = 1, -- playback speed of AnimationId
-	HitDelay = 0.2, -- with AnimationId: seconds from click to the egg being hit
-	-- With AnimationId: the clip's length in seconds at Speed 1, used until the
+	-- Or use your own uploaded animation instead: its name in AnimationsConfig,
+	-- which holds the id ("" = the built-in swing). Uploaded animations only play
+	-- in games owned by whoever uploaded them.
+	Animation = "PickaxeSwing",
+	Speed = 1, -- playback speed of Animation
+	HitDelay = 0.2, -- with Animation: seconds from click to the egg being hit
+	-- With Animation: the clip's length in seconds at Speed 1, used until the
 	-- track has loaded and can report its own Length.
-	AnimationLength = 0.2333,
+	AnimationLength = 0.4,
 }
 
 PickaxesConfig.Highlight = {
@@ -199,6 +206,49 @@ PickaxesConfig.Break = {
 	PuffSize = 0.16, -- puff size, as a fraction of the egg's width
 	PuffTransparency = 0.4, -- 0 = solid white, 1 = invisible
 	Chips = 12, -- shell chips (0 = none)
+}
+
+-- The lucky break: every broken egg grows bigger before it poofs, and the
+-- animal that comes out is that much bigger (and earns that much more). The
+-- egg shakes hard, wears a white highlight and the Assets.BillBoards.LuckGui
+-- counter, grows to Multiplier x over GrowTime, holds for HoldTime, then breaks
+-- as usual (the server waits all of it before spawning the animal).
+PickaxesConfig.Luck = {
+	Enabled = true, -- false = eggs just poof at their own size
+	-- The real size boost, rolled uniformly in this range - the same for every egg
+	MinMultiplier = 1.25,
+	MaxMultiplier = 2,
+	GrowTime = 3, -- seconds growing (and the counter counting up)
+	HoldTime = 0.5, -- seconds sitting still on the final size before it poofs
+	ShakeAngle = 7, -- degrees of shake while growing
+	HighlightFillTransparency = 0.35, -- white fill: 0 = solid white, 1 = outline only
+	-- What the LuckGui counter shows, purely for show: MaxMultiplier reads as this
+	-- area's number and the rest scales down to it linearly from no boost, so a
+	-- 1.5x roll in SandLands (100) counts up from x1 to x50. Areas missing here
+	-- show the real multiplier.
+	DisplayMax = {
+		GreenFields = 5,
+		WetLands = 25,
+		SandLands = 100,
+		WildWoods = 250,
+		FrozenLands = 500,
+		LavaLands = 1000,
+		OceanDepths = 2500,
+		AncientLands = 5000,
+		CosmicLands = 10000,
+		CherryBlossom = 25000,
+		["Enchanted Mushroom Forest"] = 50000,
+		["Stormpeak Highlands"] = 100000,
+	},
+	TextFormat = "x%s luck", -- %s = the counter's number
+	-- Names of Sounds in SoundService.SFX, played locally for eggs near you
+	-- (EggBreakFXController). "" = none.
+	Sounds = {
+		Riser = "Riser", -- once, as it starts growing
+		Ticking = "CounterTicking", -- looped for the whole GrowTime, under the counter
+		Reveal = "Reveal", -- the counter landing on its number
+		Poof = "MagicPoof", -- the egg starting to fade out, after HoldTime
+	},
 }
 
 -- A fresh egg rolled into an empty nest (AreaEggsService respawning a broken
@@ -243,9 +293,10 @@ PickaxesConfig.HitVFX = {
 	Jitter = 0.2, -- each hit's counts vary by up to this fraction
 	-- Colour by the held pickaxe: the Assets.Gradients[<Rarity>] gradient's first colour,
 	-- drifting Fade of the way to its second over each particle's life (0 = flat).
-	-- An emitter with a NoTint attribute keeps its own colour.
-	Tint = { Enabled = true, Fade = 0.35 },
-	ImpactOffset = Vector3.new(0, 0, 0), -- from the egg's top centre
+	-- An emitter with a NoTint attribute keeps its own colour. Off: the burst stays the
+	-- template's own white whatever the pickaxe.
+	Tint = { Enabled = false, Fade = 0.35 },
+	ImpactOffset = Vector3.new(0, 0, 0), -- from the egg's centre
 }
 
 -- All played as local, non-positional cues through SoundController.PlayLocalSound,
@@ -312,10 +363,16 @@ end
 -- Numbers the client and the server have to agree on
 ------------------------------------------------------------------------
 
+-- The uploaded swing's id, looked up in AnimationsConfig by Swing.Animation's
+-- name; nil means the built-in swing.
+function PickaxesConfig.SwingAnimationId(): string?
+	return AnimationsConfig[PickaxesConfig.Swing.Animation]
+end
+
 -- Seconds from the click until the pickaxe lands on the egg.
 function PickaxesConfig.ImpactTime(): number
 	local cfg = PickaxesConfig.Swing
-	if cfg.Enabled and cfg.AnimationId == "" then
+	if cfg.Enabled and not PickaxesConfig.SwingAnimationId() then
 		return math.max(cfg.WindUp, 0.01) + math.max(cfg.Strike, 0.01)
 	end
 	return cfg.HitDelay
@@ -339,6 +396,23 @@ end
 function PickaxesConfig.BreakTimes(): (number, number, number)
 	local duration = math.max(PickaxesConfig.Break.Duration, 0.2)
 	return duration * 0.22, duration * 0.44, duration
+end
+
+-- Seconds a lucky egg grows and holds before its break starts.
+function PickaxesConfig.LuckDuration(): number
+	local cfg = PickaxesConfig.Luck
+	return math.max(cfg.GrowTime, 0.1) + math.max(cfg.HoldTime, 0)
+end
+
+-- The LuckGui counter's final number for a real `multiplier` in `area`: the
+-- area's DisplayMax at MaxMultiplier, scaled down linearly from no boost.
+function PickaxesConfig.LuckDisplayValue(multiplier: number, area: string?): number
+	local cfg = PickaxesConfig.Luck
+	local displayMax = area and cfg.DisplayMax[area]
+	if not displayMax then
+		return multiplier
+	end
+	return displayMax * (multiplier - 1) / (cfg.MaxMultiplier - 1)
 end
 
 return PickaxesConfig

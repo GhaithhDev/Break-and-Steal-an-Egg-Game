@@ -3,6 +3,7 @@ local Players      = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
+local ConfettiConfig = require(ReplicatedStorage.Shared.Configs.ConfettiConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 
@@ -10,12 +11,7 @@ local LocalPlayer = Players.LocalPlayer
 
 local ConfettiController = {}
 
-local CONFETTI_COLORS = {
-    Color3.fromRGB(255, 0,   0),   Color3.fromRGB(255, 0,   221),
-    Color3.fromRGB(157, 0,   255), Color3.fromRGB(0,   187, 255),
-    Color3.fromRGB(71,  238, 52),  Color3.fromRGB(255, 176, 0),
-    Color3.fromRGB(255, 255, 0),
-}
+local CONFETTI_COLORS = ConfettiConfig.COLORS
 
 function ConfettiController.Play()
     local playerGui = LocalPlayer:WaitForChild("PlayerGui")

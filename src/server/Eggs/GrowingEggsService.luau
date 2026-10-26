@@ -201,8 +201,8 @@ local function ComputeStep(startTime: number, readyTime: number): (number, numbe
 	return step, fraction
 end
 
--- Temporarily unanchors every non-primary part and welds it to PrimaryPart
--- (same technique CarryEggsService.CarryEgg uses) so tweening just
+-- The wiggle phases temporarily unanchor every non-primary part and weld it to
+-- PrimaryPart (ModelUtils.WeldPartsToPrimary, under this name) so tweening just
 -- PrimaryPart.CFrame moves the whole model as one rigid piece. PrimaryPart
 -- itself stays Anchored the whole time - CFrame assignment on an Anchored
 -- part is a pure kinematic teleport with no physics involved, whereas an
@@ -214,22 +214,7 @@ end
 -- Pair with ReanchorParts once the animation settles - a follower left
 -- unanchored falls through the floor forever, since (unlike a carried egg)
 -- nothing keeps steering it after this.
-local function UnanchorAndWeldToPrimary(eggModel: Model): { BasePart }
-	local primaryPart = eggModel.PrimaryPart
-	local parts: { BasePart } = {}
-	for _, part in eggModel:GetDescendants() do
-		if part:IsA("BasePart") and part ~= primaryPart then
-			table.insert(parts, part)
-			part.Anchored = false
-			part.Massless = true
-			local weld = part:FindFirstChildWhichIsA("WeldConstraint") or Instance.new("WeldConstraint")
-			weld.Part0 = primaryPart
-			weld.Part1 = part
-			weld.Parent = part
-		end
-	end
-	return parts
-end
+local PRIMARY_WELD_NAME = "PrimaryWeld"
 
 local function ReanchorParts(parts: { BasePart }, primaryPart: BasePart, restCFrame: CFrame)
 	if not primaryPart.Parent then
@@ -251,7 +236,7 @@ local function PlayPlaceJuice(eggModel: Model)
 		return
 	end
 
-	local parts = UnanchorAndWeldToPrimary(eggModel)
+	local parts = ModelUtils.WeldPartsToPrimary(eggModel, PRIMARY_WELD_NAME)
 
 	local restCFrame = primaryPart.CFrame
 	primaryPart.CFrame = restCFrame + Vector3.new(0, GrowingEggsConfig.PLACE_JUMP_HEIGHT, 0)
@@ -292,7 +277,7 @@ local function PlayReadyPulse(eggModel: Model)
 		return
 	end
 
-	local parts = UnanchorAndWeldToPrimary(eggModel)
+	local parts = ModelUtils.WeldPartsToPrimary(eggModel, PRIMARY_WELD_NAME)
 	local restCFrame = primaryPart.CFrame
 	primaryPart.CFrame = restCFrame * CFrame.Angles(0, math.rad(GrowingEggsConfig.READY_ANIM_WIGGLE_ANGLE), 0)
 
@@ -390,12 +375,12 @@ end
 -- client independently evaluates the same bezier each frame - no per-frame
 -- server work, no tween-goal replication. Every part (including PrimaryPart,
 -- unlike the rigid wiggle phases) goes fully independent here: any
--- WeldConstraint left over from the wiggle phases' UnanchorAndWeldToPrimary
+-- WeldConstraint left over from the wiggle phases' ModelUtils.WeldPartsToPrimary
 -- is destroyed so followers stop rigidly tracking the primary, CanCollide is
 -- dropped so flying debris can't shove the player, and every part stays
 -- Anchored the whole time - moving an Unanchored part's CFrame between real
 -- property writes gets it really physics-simulated in between, which
--- visibly sags/sinks it (see UnanchorAndWeldToPrimary's comment for the same
+-- visibly sags/sinks it (see PRIMARY_WELD_NAME's comment for the same
 -- bug this project already hit once).
 local function ExplodeEgg(eggModel: Model, plotFolder: Instance, player: Player)
 	local primaryPart = eggModel.PrimaryPart
@@ -571,7 +556,7 @@ local function PlayHatchSequence(eggModel: Model, plotFolder: Instance, player: 
 
 	eggModel:SetAttribute("IsHatching", true)
 
-	local parts = UnanchorAndWeldToPrimary(eggModel)
+	local parts = ModelUtils.WeldPartsToPrimary(eggModel, PRIMARY_WELD_NAME)
 	local restCFrame = primaryPart.CFrame
 	local playLocalSound = Net:RemoteEvent(RemoteConfig.Sounds.PlayLocalSound.Name)
 

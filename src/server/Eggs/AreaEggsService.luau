@@ -16,13 +16,14 @@ local Vector3Utils = require(ReplicatedStorage.Shared.Packages.Vector3Utils)
 
 --//Cache
 local AreaEggsService = {}
--- [areaName] = { { eggModel = Model?, nestModel = Model, position = Vector3, radius = number }, ... }
--- One permanent slot per nest - eggModel is nil while the slot is empty (egg
--- broken, waiting to respawn). Slots are never removed once created (see
--- Place/RestockNest) so a slot's index into this array is a stable id an egg
--- carries as its "NestSlotIndex" attribute.
+-- [areaName] = { { eggModel = Model?, nestModel = Model?, position = Vector3, radius = number }, ... }
+-- One permanent slot per egg spot. The nest belongs to the egg: both are nil
+-- while the slot is empty (egg broken, waiting to respawn) and come back
+-- together. Slots are never removed once created (see Place/RestockNest) so a
+-- slot's index into this array is a stable id an egg carries as its
+-- "NestSlotIndex" attribute.
 AreaEggsService.EggsInNests = {}
-type PlacedEgg = { eggModel: Model?, nestModel: Model, position: Vector3, radius: number }
+type PlacedEgg = { eggModel: Model?, nestModel: Model?, position: Vector3, radius: number }
 -- World-space box of a Map.Areas part that can block an egg spot (see CollectBlockers)
 type Blocker = { minX: number, maxX: number, minZ: number, maxZ: number, minY: number }
 
@@ -104,6 +105,22 @@ local function IsBlockedByProp(blockers: { Blocker }, position: Vector3, radius:
     return false
 end
 
+-- Spawns an egg in a fresh nest sized for it at the slot's spot and records
+-- both on the slot. Returns the egg, or nil (slot left untouched) on failure.
+-- Area eggs are full grown (no scaleFraction): they're broken where they
+-- stand, never grown in a base.
+local function FillSlot(slot: PlacedEgg, slotIndex: number, area: string, eggName: string, eggScale: number): Model?
+    local eggModel = SpawnsEggsService.SpawnEgg(eggName, eggScale, slot.position, true, area)
+    if not eggModel then
+        return nil
+    end
+    -- SpawnEgg(addNest = true) reparents eggModel into a nest Model before returning
+    slot.nestModel = eggModel.Parent :: Model
+    slot.eggModel = eggModel
+    eggModel:SetAttribute("NestSlotIndex", slotIndex)
+    return eggModel
+end
+
 -- Walks a grid across the floor part and puts an egg (in a nest) on every spot
 -- that isn't blocked - by the floor edge, an already-placed nest, or a prop.
 -- Blocked spots are simply skipped, so the floor's size and the grid spacing
@@ -138,13 +155,9 @@ local function SpawnEggsInArea(floor: BasePart)
     end
 
     local function Place(position: Vector3, eggName: string, eggScale: number, radius: number)
-        local eggModel = SpawnsEggsService.SpawnEgg(eggName, eggScale, position, true, floor.Name, EggsConfig.BABY_SCALE_FRACTION)
-        if eggModel then
-            -- SpawnEgg(addNest = true) reparents eggModel into a nest Model
-            -- before returning - grab that as the slot's permanent nest.
-            local nestModel = eggModel.Parent :: Model
-            table.insert(placedEggs, { eggModel = eggModel, nestModel = nestModel, position = position, radius = radius })
-            eggModel:SetAttribute("NestSlotIndex", #placedEggs)
+        local slot: PlacedEgg = { position = position, radius = radius }
+        if FillSlot(slot, #placedEggs + 1, floor.Name, eggName, eggScale) then
+            table.insert(placedEggs, slot)
 
             -- Only fresh rolls announce - RestockNest re-spawns an egg that was
             -- already announced when it first landed in the nest.
@@ -170,7 +183,7 @@ local function SpawnEggsInArea(floor: BasePart)
             local localZ = originZ + row * spacing + (math.random() * 2 - 1) * jitter
 
             local eggName, eggScale = EggsConfig.GetRandomEgg(floor.Name)
-            local eggRadius = SpawnsEggsService.GetEggFootprintRadius(eggName, eggScale, EggsConfig.BABY_SCALE_FRACTION)
+            local eggRadius = SpawnsEggsService.GetEggFootprintRadius(eggName, eggScale)
             if not eggRadius then
                 continue
             end
@@ -205,7 +218,9 @@ local function ClearEggsInAllAreas()
     local destroyed = 0
     for _, placedEggs in AreaEggsService.EggsInNests do
         for _, placed in placedEggs do
-            placed.nestModel:Destroy() -- cascades to the egg too, if occupied
+            if placed.nestModel then
+                placed.nestModel:Destroy() -- cascades to the egg too
+            end
             destroyed += 1
             if destroyed >= EggsConfig.NEST_RESET_BATCH_SIZE then
                 destroyed = 0
@@ -313,40 +328,45 @@ function AreaEggsService.GetRandomFloorPoint(area: string, edgeMargin: number): 
     return floor.CFrame:PointToWorldSpace(Vector3.new(localX, floorSize.Y / 2, localZ))
 end
 
--- Places a fresh egg back into the nest slot it originally came from (see
--- the NestSlotIndex attribute every area egg carries). No-ops if the slot can't be found - a rare edge case, not worth
--- a fallback that could reintroduce a retrieval loop.
+-- Puts a fresh egg, in a fresh nest, back on the empty slot it originally
+-- came from (see the NestSlotIndex attribute every area egg carries). No-ops
+-- if the slot can't be found or is already filled - a rare edge case, not
+-- worth a fallback that could reintroduce a retrieval loop.
 function AreaEggsService.RestockNest(area: string, nestSlotIndex: number?, eggName: string, eggScale: number)
     local slots = AreaEggsService.EggsInNests[area]
     local slot = slots and nestSlotIndex and slots[nestSlotIndex]
-    if not (slot and slot.nestModel and slot.nestModel.Parent) then
+    if not slot or slot.eggModel then
         return
     end
-
-    local eggModel = SpawnsEggsService.SpawnEgg(eggName, eggScale, slot.position, false, area, EggsConfig.BABY_SCALE_FRACTION)
-    if not eggModel then
-        return
-    end
-
-    eggModel.Parent = slot.nestModel
-    eggModel:SetAttribute("NestSlotIndex", nestSlotIndex)
-    slot.eggModel = eggModel
+    FillSlot(slot, nestSlotIndex :: number, area, eggName, eggScale)
 end
 
--- Takes a broken egg out of its nest slot and, EGG_RESPAWN_TIME later, rolls a
--- fresh egg into the same (still empty) nest. The slot table is captured so a
--- night reset in between - which rebuilds every slot - cancels the respawn
--- instead of restocking whatever new slot now sits at that index.
+-- An egg goes with its nest. An area egg always sits in one, so this takes
+-- the parent Model; a nest-less egg (parented to a Folder) goes alone.
+local function DestroyEggAndNest(eggModel: Model)
+    local nest = eggModel.Parent
+    if nest and nest:IsA("Model") then
+        nest:Destroy()
+    else
+        eggModel:Destroy()
+    end
+end
+
+-- Takes a broken egg and its nest off their slot and, EGG_RESPAWN_TIME later,
+-- rolls a fresh egg (with its own nest) onto the same spot. The slot table is
+-- captured so a night reset in between - which rebuilds every slot - cancels
+-- the respawn instead of restocking whatever new slot now sits at that index.
 function AreaEggsService.RemoveSlotEgg(eggModel: Model)
     local area = eggModel:GetAttribute("Area")
     local slotIndex = eggModel:GetAttribute("NestSlotIndex")
     local slots = area and AreaEggsService.EggsInNests[area]
     local slot = slots and slotIndex and slots[slotIndex]
-    eggModel:Destroy()
+    DestroyEggAndNest(eggModel)
     if not slot or slot.eggModel ~= eggModel then
         return
     end
     slot.eggModel = nil
+    slot.nestModel = nil
 
     task.delay(EggsConfig.EGG_RESPAWN_TIME, function()
         if AreaEggsService.EggsInNests[area] ~= slots or slot.eggModel then
@@ -374,15 +394,13 @@ local function PlaceInRandomNest(area: string, eggName: string, eggScale: number
 
     local slotIndex = candidates[math.random(#candidates)]
     local slot = AreaEggsService.EggsInNests[area][slotIndex]
-    local eggModel = SpawnsEggsService.SpawnEgg(eggName, eggScale, slot.position, true, area, EggsConfig.BABY_SCALE_FRACTION)
-    if not eggModel then
+    local oldNest = slot.nestModel
+    if not FillSlot(slot, slotIndex, area, eggName, eggScale) then
         return false
     end
-
-    slot.nestModel:Destroy() -- takes the egg it held with it
-    slot.nestModel = eggModel.Parent :: Model
-    slot.eggModel = eggModel
-    eggModel:SetAttribute("NestSlotIndex", slotIndex)
+    if oldNest then
+        oldNest:Destroy() -- takes the egg it held with it
+    end
     return true
 end
 

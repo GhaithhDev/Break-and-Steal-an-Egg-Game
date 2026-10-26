@@ -106,10 +106,9 @@ local function IsBreakable(egg: Model): boolean
 	return typeof(health) == "number" and health > 0
 end
 
--- Top centre of the egg's box - where the pickaxe meets the shell.
-local function TopOf(egg: Model): Vector3
-	local cframe, size = egg:GetBoundingBox()
-	return Vector3.new(cframe.Position.X, cframe.Position.Y + size.Y / 2, cframe.Position.Z)
+-- Centre of the egg's box - where the hit burst plays.
+local function CenterOf(egg: Model): Vector3
+	return egg:GetBoundingBox().Position
 end
 
 -- The pickaxe this character is holding right now (an equipped Tool lives inside the character).
@@ -221,7 +220,7 @@ local function Swing(tool: Tool, character: Model)
 
 		local vfxScale = PickaxesConfig.HitVFX.Scale
 		local scale = if outcome == "break" then vfxScale.Break else vfxScale.Hit
-		PickaxeHitVFX.Play(TopOf(egg) + PickaxesConfig.HitVFX.ImpactOffset, Vector3.yAxis, scale, RarityOf(tool))
+		PickaxeHitVFX.Play(CenterOf(egg) + PickaxesConfig.HitVFX.ImpactOffset, Vector3.yAxis, scale, RarityOf(tool))
 		if PickaxesConfig.Shake.Enabled then
 			CameraShakeController.Shake(if outcome == "break" then PickaxesConfig.Shake.Break else PickaxesConfig.Shake.Hit)
 		end

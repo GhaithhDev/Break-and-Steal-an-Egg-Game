@@ -105,6 +105,14 @@ end
 -- health lives on the egg as replicated attributes, the AreaEgg tag is what
 -- the client's pickaxe targeting looks for, and every egg gets its own copy of
 -- the Assets.AreaEggGui billboard (name / rarity / health bar).
+-- Sets a bar frame's width as a fraction of the bar, keeping the height the
+-- template gave it.
+local function SetBarWidth(frame: Frame?, widthScale: number)
+    if frame then
+        frame.Size = UDim2.new(widthScale, 0, frame.Size.Y.Scale, frame.Size.Y.Offset)
+    end
+end
+
 local function UpdateEggGuiHealth(gui: BillboardGui, health: number, maxHealth: number)
     local healthBar = gui:FindFirstChild("HealthBar", true) :: Frame?
     if not healthBar then
@@ -112,10 +120,10 @@ local function UpdateEggGuiHealth(gui: BillboardGui, health: number, maxHealth: 
     end
     local fraction = if maxHealth > 0 then math.clamp(health / maxHealth, 0, 1) else 0
     healthBar.Visible = health < maxHealth
-    local fill = healthBar:FindFirstChild("Fill") :: Frame?
-    if fill then
-        fill.Size = UDim2.fromScale(fraction, 1)
-    end
+    SetBarWidth(healthBar:FindFirstChild("Fill") :: Frame?, fraction)
+    -- Anchored to the bar's right edge in the template, so it covers exactly
+    -- the lost health
+    SetBarWidth(healthBar:FindFirstChild("HideTexture") :: Frame?, 1 - fraction)
     local healthText = healthBar:FindFirstChild("HealthText") :: TextLabel?
     if healthText then
         healthText.Text = `{NumberFormat.Format(math.max(math.ceil(health), 0))} / {NumberFormat.Format(maxHealth)}`

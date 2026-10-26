@@ -93,7 +93,7 @@ local function smoothstep(edge0: number, edge1: number, x: number): number
 end
 
 local function isCustomAnimation(): boolean
-	return PickaxesConfig.Swing.AnimationId ~= ""
+	return PickaxesConfig.SwingAnimationId() ~= nil
 end
 
 -- Pose and blend weight at time t into the swing, or nil once it's over.
@@ -182,7 +182,7 @@ local function getTrack(character: Model): AnimationTrack?
 	local track = swingTracks[animator]
 	if not track then
 		local animation = Instance.new("Animation")
-		animation.AnimationId = PickaxesConfig.Swing.AnimationId
+		animation.AnimationId = PickaxesConfig.SwingAnimationId() :: string
 		local loaded = animator:LoadAnimation(animation)
 		loaded.Priority = Enum.AnimationPriority.Action4
 		swingTracks[animator] = loaded

@@ -1,8 +1,9 @@
 --[[
 	AreaAnimalTimerController
 
-	Ticks the despawn countdown (the DespawnTimerGui AreaAnimalsService hangs on
-	every animal broken out of an area egg). The server only stamps the deadline:
+	Ticks the despawn countdown (the Timer label in the DespawnTimer row of the
+	stats billboard every animal broken out of an area egg wears - see
+	AnimalStatsGui.ShowDespawnTimer). The server only stamps the deadline:
 	DespawnAt (server time) while the animal is on the ground, RemainingTime
 	(seconds, frozen) while someone is carrying it - so the label counts down on
 	the ground and holds still in a thief's arms.
@@ -31,11 +32,11 @@ local function Track(instance: Instance)
 		return
 	end
 	local animal = instance
-	local function Bind(gui: Instance)
-		if gui.Name ~= "DespawnTimerGui" then
+	local function Bind(row: Instance)
+		if row.Name ~= "DespawnTimer" then
 			return
 		end
-		local label = gui:WaitForChild("Timer", 5)
+		local label = row:WaitForChild("Timer", 5)
 		if label and label:IsA("TextLabel") then
 			labels[animal] = label
 		end

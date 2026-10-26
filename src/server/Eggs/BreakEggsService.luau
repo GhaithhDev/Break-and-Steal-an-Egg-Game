@@ -21,9 +21,12 @@
 	     its Health.
 	  3. Breaking: at 0 Health the egg is marked "Breaking" - every client plays
 	     the poof off that attribute (EggBreakFXController) - and Break.Duration
-	     later it's removed from its nest slot (AreaEggsService.RemoveSlotEgg,
-	     which also schedules the slot's respawn) and its animal is spawned on the
+	     later it's removed, nest and all (AreaEggsService.RemoveSlotEgg, which
+	     also schedules the slot's respawn) and its animal is spawned on the
 	     same spot (AreaAnimalsService.SpawnFromEgg), free for anyone to steal.
+	     Every break also gets a "LuckMultiplier" (PickaxesConfig.Luck): the
+	     clients grow the egg to that size first, the removal waits for it, and
+	     the animal comes out that much bigger.
 	  4. The HUD's Auto Swing toggle, persisted so it survives a rejoin.
 ]]
 
@@ -150,10 +153,31 @@ local function DistanceToModel(model: Model, position: Vector3): number
 	return (localPosition - nearest).Magnitude
 end
 
+-- The break's size boost (PickaxesConfig.Luck), or nil when luck is switched off.
+local function RollLuck(): number?
+	local cfg = PickaxesConfig.Luck
+	if not cfg.Enabled then
+		return nil
+	end
+	local multiplier = cfg.MinMultiplier + math.random() * (cfg.MaxMultiplier - cfg.MinMultiplier)
+	return math.round(multiplier * 100) / 100
+end
+
+-- Seconds from the breaking hit until the egg is gone: the luck sequence (if
+-- any) and then the poof - the clients play exactly this off the attributes.
+local function BreakTime(luck: number?): number
+	return (if luck then PickaxesConfig.LuckDuration() else 0) + PickaxesConfig.Break.Duration
+end
+
 local function Break(egg: Model)
+	local luck = RollLuck()
+	if luck then
+		-- Set before Breaking: the clients read it when Breaking arrives
+		egg:SetAttribute("LuckMultiplier", luck)
+	end
 	egg:SetAttribute("Breaking", true)
 
-	task.delay(PickaxesConfig.Break.Duration, function()
+	task.delay(BreakTime(luck), function()
 		if not egg.Parent then
 			return -- a night reset cleared the nests mid-poof
 		end
@@ -165,7 +189,8 @@ local function Break(egg: Model)
 
 		AreaEggsService.RemoveSlotEgg(egg)
 		if typeof(area) == "string" and typeof(eggName) == "string" and typeof(eggScale) == "number" then
-			AreaAnimalsService.SpawnFromEgg(area, eggName, eggScale, groundPosition)
+			-- The boost is real: the animal is sized (and paid) off the bigger egg
+			AreaAnimalsService.SpawnFromEgg(area, eggName, eggScale * (luck or 1), groundPosition)
 		end
 	end)
 end

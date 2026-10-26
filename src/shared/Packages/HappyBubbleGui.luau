@@ -20,6 +20,7 @@ local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 
 --//Packages
 local AnimalStatsGui = require(script.Parent.AnimalStatsGui)
+local BillboardUtils = require(script.Parent.BillboardUtils)
 
 local HappyBubbleGui = {}
 
@@ -29,21 +30,21 @@ local HappyBubbleGui = {}
 local TEXT_PLACEHOLDER = "{Text}"
 
 -- Studs from the StatsGui's adornee up to the top of its text. Not just half
--- the billboard's height: the template's Frame hangs up from the billboard's
--- centre (AnchorPoint Y 1 at Position Y 0.5) and its UIListLayout stacks the
--- rows from that bottom edge, so the text ends wherever the rows run out.
--- Read off the template's own layout rather than hardcoded, so restyling the
--- StatsGui moves the bubble with it.
+-- the billboard's height: the template's UIListLayout stacks the rows from the
+-- Frame's bottom edge, so the text ends wherever the rows run out - and the
+-- billboard itself is lifted off its adornee (AnimalStatsGui.Attach). Read off
+-- the template's own layout rather than hardcoded, so restyling the StatsGui
+-- moves the bubble with it.
 local function GetStatsTextTop(statsGui: BillboardGui): number
 	local height = statsGui.Size.Y.Scale
+	local lift = statsGui.StudsOffsetWorldSpace.Y
 	local frame = statsGui:FindFirstChildWhichIsA("Frame")
 	if not frame then
-		return height / 2
+		return height / 2 + lift
 	end
 
 	-- Billboard-relative, y-down, in fractions of the billboard's height.
-	local frameTop = frame.Position.Y.Scale - frame.AnchorPoint.Y * frame.Size.Y.Scale
-	local frameBottom = frameTop + frame.Size.Y.Scale
+	local frameTop, frameBottom = BillboardUtils.GetContentBounds(statsGui)
 	local textTop = frameTop
 	local layout = frame:FindFirstChildWhichIsA("UIListLayout")
 	if layout and layout.VerticalAlignment == Enum.VerticalAlignment.Bottom then
@@ -59,7 +60,7 @@ local function GetStatsTextTop(statsGui: BillboardGui): number
 		textTop = frameBottom - rowsHeight * frame.Size.Y.Scale
 	end
 
-	return (0.5 - textTop) * height
+	return (0.5 - textTop) * height + lift
 end
 
 -- Measured off the StatsGui as it is after Model:ScaleTo, so this has to run

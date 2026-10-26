@@ -62,6 +62,10 @@ type EggState = {
 	AppearTime: number,
 	AppearDelay: number, -- seconds it stays hidden before growing
 	AppearKicked: boolean,
+	Lucky: boolean, -- growing and shaking on a lucky break, before the break proper
+	LuckFrom: number,
+	LuckTo: number,
+	LuckTime: number,
 	Breaking: boolean,
 	BreakFrom: number,
 	BreakTime: number,
@@ -154,7 +158,7 @@ local function setExtrasHidden(state: EggState, hidden: boolean)
 end
 
 local function isGhostTime(state: EggState): boolean
-	return state.Breaking or state.Gone or state.Appearing
+	return state.Breaking or state.Gone or state.Appearing or state.Lucky
 end
 
 local function isHiddenNow(state: EggState): boolean
@@ -355,6 +359,10 @@ local function capture(egg: Instance, allowEmpty: boolean): EggState?
 		AppearTime = 0,
 		AppearDelay = 0,
 		AppearKicked = true,
+		Lucky = false,
+		LuckFrom = 1,
+		LuckTo = 1,
+		LuckTime = 0,
 		Breaking = false,
 		BreakFrom = 1,
 		BreakTime = 0,
@@ -489,6 +497,25 @@ local function appearCurve(state: EggState): (number, boolean)
 	return 1 - math.exp(-4 * u) * math.cos(3 * math.pi * u) * (1 - u), false
 end
 
+-- Size while growing on a lucky break - slow to start, slow to land - and whether
+-- it's reached the full boost.
+local function luckCurve(state: EggState): (number, boolean)
+	local u = state.LuckTime / math.max(PickaxesConfig.Luck.GrowTime, 0.1)
+	if u >= 1 then
+		return state.LuckTo, true
+	end
+	local e = u * u * (3 - 2 * u)
+	return state.LuckFrom + (state.LuckTo - state.LuckFrom) * e, false
+end
+
+-- One frame of the lucky shake: a lean in a random direction and a twist.
+local function luckShake(): (Vector3, number)
+	local angle = math.rad(PickaxesConfig.Luck.ShakeAngle)
+	local heading = math.random() * 2 * math.pi
+	local lean = Vector3.new(math.cos(heading), 0, math.sin(heading)) * angle * (0.5 + math.random() * 0.5)
+	return lean, angle * (math.random() * 2 - 1)
+end
+
 -- Size, squash and twist during a break, and whether it's over.
 local function breakCurve(state: EggState): (number, number, number, boolean)
 	local chargeEnd, popEnd, duration = PickaxesConfig.BreakTimes()
@@ -537,7 +564,7 @@ local function update(frameDt: number)
 			if not egg:IsDescendantOf(workspace) then
 				drop(egg)
 				continue
-			elseif not (state.Breaking or state.Appearing or state.Shrinking) then
+			elseif not (state.Breaking or state.Appearing or state.Shrinking or state.Lucky) then
 				state.Awake = false -- nothing to move until parts come back
 				continue
 			end
@@ -550,6 +577,26 @@ local function update(frameDt: number)
 			state.Tilt += state.TiltVelocity * h
 			state.TwistVelocity += (-stiffness * state.Twist - friction * state.TwistVelocity) * h
 			state.Twist += state.TwistVelocity * h
+		end
+
+		if state.Lucky then
+			state.LuckTime += timerDt
+			local scale, done = luckCurve(state)
+			state.Scale = scale
+			if done then
+				-- full size: stop shaking and sit still until the break
+				state.Lucky = false
+				state.Tilt, state.TiltVelocity = Vector3.zero, Vector3.zero
+				state.Twist, state.TwistVelocity = 0, 0
+				state.Squash, state.SquashVelocity = 0, 0
+				pose(state, scale, 0, 0)
+			else
+				local lean, twist = luckShake()
+				state.Tilt = lean
+				pose(state, scale, 0, twist)
+			end
+			anyAwake = true
+			continue
 		end
 
 		if state.Breaking then
@@ -698,12 +745,41 @@ function EggBounce.Break(egg: Instance): boolean
 	end
 	state.Breaking = true
 	state.BreakTime = 0
-	state.BreakFrom = state.Scale
+	state.BreakFrom = state.Scale -- a lucky egg breaks from its grown size
+	state.Lucky = false
 	state.Shrinking = false
 	state.Appearing = false
 	setGhost(state, true) -- it swells up big: don't shove anyone standing next to it
 	wake(state)
 	return true
+end
+
+-- A lucky break: shake hard while slowly growing to `scale` (a multiple of its built size)
+-- over PickaxesConfig.Luck.GrowTime, then hold still there until Break is called.
+function EggBounce.Luck(egg: Instance, scale: number): boolean
+	local state = states[egg] or capture(egg, true)
+	if not state then
+		return false
+	elseif state.Breaking or state.Gone then
+		return true
+	end
+	if state.Appearing then
+		endAppear(state)
+	end
+	state.Shrinking = false
+	state.Lucky = true
+	state.LuckTime = 0
+	state.LuckFrom = state.Scale
+	state.LuckTo = scale
+	setGhost(state, true) -- it grows: don't shove anyone standing next to it
+	wake(state)
+	return true
+end
+
+-- The size an egg is shown at right now, as a multiple of its built size.
+function EggBounce.ScaleOf(egg: Instance): number
+	local state = states[egg]
+	return if state then state.Scale else 1
 end
 
 -- Grow an egg that just came in: hidden for delay seconds, then up from nothing.
@@ -742,7 +818,7 @@ end
 -- in yet), so it shouldn't be aimed at.
 function EggBounce.IsHidden(egg: Instance): boolean
 	local state = states[egg]
-	return state ~= nil and (state.Breaking or isHiddenNow(state))
+	return state ~= nil and (state.Breaking or state.Lucky or isHiddenNow(state))
 end
 
 -- Where a part was built (its live position is off while it wobbles).

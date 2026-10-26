@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 
 --//Packages
+local BillboardUtils = require(ReplicatedStorage.Shared.Packages.BillboardUtils)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local PartUtils = require(ReplicatedStorage.Shared.Packages.PartUtils)
 
@@ -54,7 +55,7 @@ function AnimalStatsGui.Attach(model: Model, animalName: string, rateSource: Ins
 	local rateLabel = newStatsGui.Frame.Rate
 	local function RefreshRate()
 		local moneyPerSecond = rateSource:GetAttribute("MoneyPerSecond")
-		rateLabel.Text = if moneyPerSecond then `${NumberFormat.Format(moneyPerSecond)}` else ""
+		rateLabel.Text = if moneyPerSecond then `${NumberFormat.Format(moneyPerSecond)}/s` else ""
 	end
 	RefreshRate()
 	rateSource:GetAttributeChangedSignal("MoneyPerSecond"):Connect(RefreshRate)
@@ -74,6 +75,9 @@ function AnimalStatsGui.Attach(model: Model, animalName: string, rateSource: Ins
 	local boundingCFrame, boundingSize = model:GetBoundingBox()
 	guiRoot.Position = (boundingCFrame * CFrame.new(0, boundingSize.Y / 2, 0)).Position
 	newStatsGui.Adornee = guiRoot
+	-- The Frame's bottom edge - where its bottom-aligned rows start - sits on
+	-- guiRoot, on the animal's head, wherever the template puts the Frame
+	BillboardUtils.SitOnAdornee(newStatsGui)
 	newStatsGui.Parent = guiRoot
 	local newWeld = Instance.new("WeldConstraint", guiRoot)
 	newWeld.Part0 = anchorPart or model.PrimaryPart
@@ -81,6 +85,19 @@ function AnimalStatsGui.Attach(model: Model, animalName: string, rateSource: Ins
 	guiRoot.Parent = model
 
 	return guiRoot
+end
+
+-- Area animals (AreaAnimalSpawner) show a despawn countdown on top of the
+-- stats: the template's Frame.DespawnTimer row, hidden by default so base and
+-- held animals never show it. AreaAnimalTimerController ticks its Timer label.
+function AnimalStatsGui.ShowDespawnTimer(guiRoot: Part)
+	local statsGui = guiRoot:FindFirstChildWhichIsA("BillboardGui")
+	local row = statsGui and statsGui:FindFirstChild("DespawnTimer", true)
+	if row and row:IsA("GuiObject") then
+		row.Visible = true
+	else
+		warn("AnimalStatsGui: no Frame.DespawnTimer row in Assets.BillBoards.StatsGui - no countdown shown")
+	end
 end
 
 return AnimalStatsGui
