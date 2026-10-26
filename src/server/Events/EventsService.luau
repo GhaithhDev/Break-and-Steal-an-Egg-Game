@@ -325,8 +325,6 @@ end
 -- warnings can name it.
 local function ScheduleNaturalEvent(spawnAt: number)
 	nextNaturalEventAt = spawnAt
-	-- Replicated for the HUD's SessionTime countdown.
-	activeEventsFolder:SetAttribute("NextNaturalEventAt", spawnAt)
 	nextNaturalEventId = PickNaturalEventId()
 	if nextNaturalEventId then
 		task.spawn(WarnBeforeNaturalEvent, spawnAt, nextNaturalEventId)

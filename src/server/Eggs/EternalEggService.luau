@@ -32,8 +32,6 @@ local NestResetConfig = require(ReplicatedStorage.Shared.Configs.NestResetConfig
 local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
 
 local TICK_INTERVAL = 1
-local NEXT_ETERNAL_AT_ATTRIBUTE = "NextEternalAt"
-local PUBLISH_TOLERANCE = 0.5
 
 local EternalEggService = {}
 
@@ -92,23 +90,9 @@ local function GetTimerLabel(): TextLabel?
 	return timerLabel
 end
 
--- Replicated for the HUD's SessionTime countdown. Only rewritten when it
--- actually moves, so a steady morning doesn't replicate every tick.
-local function PublishEternalAt(eternalAt: number)
-	local resetState = ReplicatedStorage:FindFirstChild("NestResetState")
-	if not resetState then
-		return
-	end
-	local published = resetState:GetAttribute(NEXT_ETERNAL_AT_ATTRIBUTE)
-	if typeof(published) ~= "number" or math.abs(published - eternalAt) > PUBLISH_TOLERANCE then
-		resetState:SetAttribute(NEXT_ETERNAL_AT_ATTRIBUTE, eternalAt)
-	end
-end
-
 local function UpdateTimerLabel()
 	local now = Workspace:GetServerTimeNow()
 	local eternalAt = GetEternalAt(now)
-	PublishEternalAt(eternalAt)
 	local label = GetTimerLabel()
 	if label then
 		label.Text = `Spawns in {TimeFormat.FormatClock(eternalAt - now)}s`
