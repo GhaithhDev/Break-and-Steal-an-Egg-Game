@@ -3,9 +3,10 @@
 
 	Picking an area animal up and putting it down. A carried animal rides
 	welded above its carrier's head, slows them (TreadmillService reads the
-	registry), and is dropped back on the ground if the carrier dies, leaves or
-	is destroyed. TreadmillService is injected in Start - it requires
-	AreaAnimalsService, which requires this.
+	registry), puts their pickaxe away until the load is gone, and is dropped
+	back on the ground if the carrier dies, leaves or is destroyed.
+	TreadmillService is injected in Start - it requires AreaAnimalsService, which
+	requires this - and PickaxesService with it.
 ]]
 
 --//Services
@@ -27,6 +28,7 @@ local AreaAnimalRegistry = require(script.Parent.AreaAnimalRegistry)
 --//Services
 local AnimationService = require(ServerScriptService.Server.Animation.AnimationService)
 local TreadmillService
+local PickaxesService
 
 local CARRY_WELD_NAME = "CarryWeld"
 local CARRY_PART_WELD_NAME = "CarryPartWeld"
@@ -172,6 +174,21 @@ local function AddToCarried(rig: Model, animal: Model)
 	RefreshCarrySpeed(rig)
 end
 
+-- No swinging with an animal overhead: the pickaxe goes back in the Backpack on
+-- pickup, and straight back again if they take it out before the load is gone.
+-- Deferred - a tool can't be reparented from inside its own ChildAdded.
+local function KeepPickaxeAway(trove: any, player: Player, rig: Model)
+	if not PickaxesService then
+		return
+	end
+	PickaxesService.PutAway(player)
+	trove:Add(rig.ChildAdded:Connect(function(child)
+		if PickaxesService.IsPickaxe(child) then
+			task.defer(PickaxesService.PutAway, player)
+		end
+	end))
+end
+
 -- Drops the load if the carrier dies, respawns or is destroyed. One Trove per
 -- rig, made with its first carried animal.
 local function WatchCarrier(rig: Model, humanoid: Humanoid)
@@ -187,6 +204,7 @@ local function WatchCarrier(rig: Model, humanoid: Humanoid)
 	local player = Players:GetPlayerFromCharacter(rig)
 	if player then
 		trove:Add(player.CharacterRemoving:Connect(DropLoad))
+		KeepPickaxeAway(trove, player, rig)
 	end
 	trove:Add(rig.Destroying:Connect(DropLoad))
 end
@@ -211,6 +229,7 @@ end
 
 function AreaAnimalCarry.Start(Services)
 	TreadmillService = Services.TreadmillService
+	PickaxesService = Services.PickaxesService
 
 	-- Safety net for a character that goes away without CharacterRemoving
 	-- firing - a leaked Trove would otherwise hold the rig alive.

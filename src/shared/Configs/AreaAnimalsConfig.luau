@@ -36,4 +36,13 @@ AreaAnimalsConfig.DROP_OFFSET = 3
 -- Seconds a freshly broken-out animal takes to fade in after its egg poofs
 AreaAnimalsConfig.FADE_IN_TIME = 0.5
 
+-- The burst that plays where it appears as it starts fading in
+-- (AreaAnimalAppearVFX): ReplicatedStorage.Shared.Assets.VFX.Impact, each
+-- emitter firing its EmitCount attribute. Sized to the animal: its particles are
+-- SIZE_PER_STUD x the template's size for every stud of the animal's largest
+-- side, so a big animal gets a big burst. The template's flare is tens of studs
+-- wide and faces the camera, so much above this whites out the breaker's screen.
+AreaAnimalsConfig.APPEAR_VFX_ENABLED = true
+AreaAnimalsConfig.APPEAR_VFX_SIZE_PER_STUD = 0.03
+
 return AreaAnimalsConfig

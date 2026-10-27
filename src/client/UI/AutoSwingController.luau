@@ -11,6 +11,9 @@
 	when the value comes back, rather than flipping optimistically and lying if
 	the write never lands. One round trip of latency buys one source of truth.
 
+	The button only shows while a pickaxe is held (PickaxeController.EquippedChanged);
+	the F keybind works either way, so the saved choice can still be flipped.
+
 	Nothing here yields. The HUD ScreenGui routinely replicates seconds after
 	Main, and auto swinging shouldn't wait on an icon to start working - so the
 	data subscription and the keybind are live immediately and the icon wires
@@ -107,6 +110,11 @@ function AutoSwingController.Start()
 		end
 		UpdateShortcut()
 		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(UpdateShortcut)
+
+		toggle.Visible = PickaxeController.IsEquipped()
+		PickaxeController.EquippedChanged:Connect(function(isEquipped: boolean)
+			toggle.Visible = isEquipped
+		end)
 
 		-- Catch up with whatever already replicated before the icon got here.
 		ApplyVisuals()

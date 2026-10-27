@@ -6,7 +6,8 @@
 	poofing, instead of popping into existence. Only one that came out of its
 	egg just now (the "SpawnedAt" server time AreaAnimalSpawner stamps) - one
 	streaming in as you walk up, or dropped by a thief, was already there.
-	Its billboards come on once it's fully in.
+	Its billboards come on once it's fully in, and the Impact burst
+	(AreaAnimalAppearVFX) marks the moment it appears.
 ]]
 
 --//Services
@@ -17,6 +18,9 @@ local RunService = game:GetService("RunService")
 --//Configs
 local AreaAnimalsConfig = require(ReplicatedStorage.Shared.Configs.AreaAnimalsConfig)
 local Tags = require(ReplicatedStorage.Shared.Configs.Tags)
+
+--//Controllers
+local AreaAnimalAppearVFX = require(script.Parent.AreaAnimalAppearVFX)
 
 -- How recently (seconds, server time) an animal has to have spawned to fade in
 local FADE_WINDOW = 1
@@ -68,6 +72,7 @@ local function OnAnimalAdded(instance: Instance)
 	end
 	local spawnedAt = instance:GetAttribute("SpawnedAt")
 	if typeof(spawnedAt) == "number" and workspace:GetServerTimeNow() - spawnedAt <= FADE_WINDOW then
+		AreaAnimalAppearVFX.Play(instance)
 		FadeIn(instance)
 	end
 end

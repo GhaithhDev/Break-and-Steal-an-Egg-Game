@@ -339,6 +339,21 @@ function PickaxesService.EquipToHand(player: Player)
 	end
 end
 
+-- Moves a pickaxe they're holding back into the Backpack - AreaAnimalCarry keeps
+-- it there while they carry an animal. Any other tool in hand is left alone.
+function PickaxesService.PutAway(player: Player)
+	local character = player.Character
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not (character and backpack) then
+		return
+	end
+	for _, tool in character:GetChildren() do
+		if PickaxesService.IsPickaxe(tool) then
+			tool.Parent = backpack
+		end
+	end
+end
+
 ------------------------------------------------------------------------
 -- Buying and equipping
 ------------------------------------------------------------------------

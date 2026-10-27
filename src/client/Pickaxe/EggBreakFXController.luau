@@ -7,7 +7,8 @@
 	the egg:
 
 	  Breaking = true  -> squish, shiver, pop white and spin away (EggBounce.Break)
-	                      with puffs and shell chips (EggPoof.Play). The server
+	                      with puffs and shell chips (EggPoof.Play), then the ForceField-Break
+	                      burst as it spins away (EggBreakVFX). The server
 	                      removes the egg PickaxesConfig.Break.Duration later.
 	                      With a LuckMultiplier too, the egg first grows and
 	                      shakes under its luck counter (EggLuck) for
@@ -38,6 +39,7 @@ local WorldConfetti = require(ReplicatedStorage.Shared.Packages.WorldConfetti)
 
 --//Controllers
 local EggBounce = require(script.Parent.EggBounce)
+local EggBreakVFX = require(script.Parent.EggBreakVFX)
 local EggLuck = require(script.Parent.EggLuck)
 local EggPoof = require(script.Parent.EggPoof)
 local PickaxeSounds = require(script.Parent.PickaxeSounds)
@@ -66,6 +68,7 @@ local function PlayPoof(egg: Model)
 
 	EggPoof.Play(egg, direction)
 	EggBounce.Break(egg)
+	EggBreakVFX.Play(egg)
 
 	if IsNearLocalCharacter(egg) then
 		local chargeEnd, _, duration = PickaxesConfig.BreakTimes()

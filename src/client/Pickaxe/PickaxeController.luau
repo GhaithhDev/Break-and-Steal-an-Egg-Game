@@ -5,7 +5,8 @@
 	The local player's pickaxe: while it's equipped, outline the area egg in reach; on
 	click, swing (and keep swinging every cooldown while the button is held, with
 	PickaxesConfig.Tool.HoldToSwing, or while Auto Swing is on and an egg is in reach),
-	and when the swing lands tell the server which egg it hit, bounce and flash it here,
+	and when the swing lands tell the server which egg it hit, pop the damage number
+	off it (EggDamagePopup), bounce and flash it here,
 	play the matching sound, burst the PickaxeHit VFX at the top of the egg (sized by
 	what the hit did and coloured by the pickaxe's rarity), and shake the camera a
 	little. Port of Build Ladder's AxeController.
@@ -40,6 +41,7 @@ local PickaxeSwing = require(script.Parent.PickaxeSwing)
 local CameraShakeController = require(script.Parent.Parent.Camera.CameraShakeController)
 local EggBounce = require(script.Parent.EggBounce)
 local EggChips = require(script.Parent.EggChips)
+local EggDamagePopup = require(script.Parent.EggDamagePopup)
 local EggHighlighter = require(script.Parent.EggHighlighter)
 local PickaxeSounds = require(script.Parent.PickaxeSounds)
 local SwingRelayController = require(script.Parent.SwingRelayController)
@@ -59,8 +61,14 @@ local targetPart: BasePart? = nil
 local lastSwing = -math.huge
 local holding = false -- the click / tap / trigger is held down
 local autoSwing = false -- mirrors PlayerData.AutoSwing; pushed in by AutoSwingController
+local announcedEquipped = false -- what EquippedChanged last told listeners
 
 local PickaxeController = {}
+
+local equippedChanged = Instance.new("BindableEvent")
+equippedChanged.Name = "EquippedChanged"
+-- Fires (isEquipped: boolean) when the local player takes a pickaxe out or puts it away.
+PickaxeController.EquippedChanged = equippedChanged.Event
 
 local hitEggEvent: RemoteEvent
 
@@ -206,6 +214,7 @@ local function Swing(tool: Tool, character: Model)
 		-- Predicted from the replicated health: the server takes the same damage off it
 		local health = egg:GetAttribute("Health") :: number
 		local outcome = if health - damage <= 0 then "break" else "hit"
+		EggDamagePopup.Play(egg, math.min(damage, health))
 
 		if outcome == "hit" then
 			EggBounce.Hit(egg, direction)
@@ -273,20 +282,30 @@ local function Equip(tool: Tool, character: Model)
 	end)
 end
 
+-- Only on a real change, and only once the swap has settled: Equip runs through
+-- Unequip first, and a pickaxe swapped for another never reads as put away.
+local function AnnounceEquipped()
+	local isEquipped = equipped ~= nil
+	if isEquipped ~= announcedEquipped then
+		announcedEquipped = isEquipped
+		equippedChanged:Fire(isEquipped)
+	end
+end
+
 local function OnCharacterAdded(character: Model)
 	characterTrove:Clean()
 	Unequip(false)
 
 	local function Refresh()
 		local tool = FindEquipped(character)
-		if tool == equipped then
-			return
+		if tool ~= equipped then
+			if tool then
+				Equip(tool, character)
+			else
+				Unequip(true)
+			end
 		end
-		if tool then
-			Equip(tool, character)
-		else
-			Unequip(true)
-		end
+		AnnounceEquipped()
 	end
 
 	characterTrove:Connect(character.ChildAdded, Refresh)
@@ -302,6 +321,10 @@ end
 -- state, this is a saved preference that has to outlive unequipping, dying and respawning.
 function PickaxeController.SetAutoSwing(enabled: boolean)
 	autoSwing = enabled
+end
+
+function PickaxeController.IsEquipped(): boolean
+	return equipped ~= nil
 end
 
 function PickaxeController.Start()
@@ -323,6 +346,7 @@ function PickaxeController.Start()
 	localPlayer.CharacterRemoving:Connect(function()
 		characterTrove:Clean()
 		Unequip(false)
+		AnnounceEquipped()
 	end)
 end
 

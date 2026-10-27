@@ -208,6 +208,16 @@ PickaxesConfig.Break = {
 	Chips = 12, -- shell chips (0 = none)
 }
 
+-- The burst (ReplicatedStorage.Shared.Assets.VFX["ForceField-Break"]) as a
+-- breaking egg stops swelling and starts spinning away into nothing - the
+-- second of PickaxesConfig.BreakTimes' beats. Seen by everyone, like the rest
+-- of the break. Sized to the egg at that moment: its particles are SizePerStud x
+-- the template's size for every stud of the egg's largest side.
+PickaxesConfig.BreakVFX = {
+	Enabled = true,
+	SizePerStud = 0.3,
+}
+
 -- The lucky break: every broken egg grows bigger before it poofs, and the
 -- animal that comes out is that much bigger (and earns that much more). The
 -- egg shakes hard, wears a white highlight and the Assets.BillBoards.LuckGui
@@ -297,6 +307,20 @@ PickaxesConfig.HitVFX = {
 	-- template's own white whatever the pickaxe.
 	Tint = { Enabled = false, Fade = 0.35 },
 	ImpactOffset = Vector3.new(0, 0, 0), -- from the egg's centre
+}
+
+-- The red "-10" that floats off an egg on each of your landed swings: a clone of
+-- ReplicatedStorage.Shared.Assets.BillBoards.DamageGui (restyle it there), showing
+-- the health that swing actually took - never more than the egg had left. Only
+-- your own hits show it.
+PickaxesConfig.DamagePopup = {
+	Enabled = true,
+	TextFormat = "-%s", -- %s = the damage
+	Duration = 0.8, -- seconds from popping up to gone
+	Rise = 3, -- studs it floats up over Duration
+	Spread = 1.5, -- studs it can start off to either side, so quick hits don't stack
+	PopScale = 1.5, -- starts this many times its size and shrinks back, for a punchy pop
+	PopTime = 0.15, -- seconds the pop takes to settle
 }
 
 -- All played as local, non-positional cues through SoundController.PlayLocalSound,
