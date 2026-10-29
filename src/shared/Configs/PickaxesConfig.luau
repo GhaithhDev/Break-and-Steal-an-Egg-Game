@@ -4,8 +4,7 @@
 	The pickaxes sold in Main.Frames.PickaxesFrame (PickaxesController /
 	PickaxesService) and everything about swinging one at an area egg
 	(PickaxeController + the Egg* effect modules on the client, BreakEggsService
-	on the server). Ported from Build Ladder's AxesConfig + TreesConfig, minus the
-	tree stage models.
+	on the server).
 
 	Every player holds exactly one pickaxe Tool at a time - which one is
 	PlayerData.EquippedPickaxe, "" meaning DEFAULT_PICKAXE; equipping another one
@@ -52,15 +51,13 @@ PickaxesConfig.DEFAULT_PICKAXE = "Wooden"
 -- key exactly (for the Robux price). The shop card for each entry is cloned at
 -- runtime from Main.Frames.PickaxesFrame's Template by PickaxesController, so
 -- adding an entry here is enough for it to show up.
---
--- Images are the Build Ladder axe icons until each pickaxe gets its own art.
 PickaxesConfig.Items = {
 	Wooden = {
 		Name = "Wooden Pickaxe",
 		Damage = 10,
 		Cooldown = 0.5,
 		CashCost = 0,
-		Image = "rbxassetid://104389358139143",
+		Image = "rbxassetid://121741623793729",
 		Rarity = "Common",
 		Order = 1,
 	},
@@ -69,34 +66,34 @@ PickaxesConfig.Items = {
 		Damage = 20,
 		Cooldown = 0.45,
 		CashCost = 20_000,
-		Image = "rbxassetid://88211107293277",
+		Image = "rbxassetid://83757290680324",
 		Rarity = "UnCommon",
 		Order = 2,
 	},
-	Copper = {
-		Name = "Copper Pickaxe",
+	Iron = {
+		Name = "Iron Pickaxe",
 		Damage = 30,
 		Cooldown = 0.4,
 		CashCost = 250_000,
-		Image = "rbxassetid://77173025246636",
+		Image = "rbxassetid://79339061676199",
 		Rarity = "Rare",
 		Order = 3,
 	},
-	Iron = {
-		Name = "Iron Pickaxe",
+	Copper = {
+		Name = "Copper Pickaxe",
 		Damage = 50,
 		Cooldown = 0.35,
 		CashCost = 2_000_000,
-		Image = "rbxassetid://70605625944845",
+		Image = "rbxassetid://130955540023413",
 		Rarity = "Epic",
 		Order = 4,
 	},
-	Gold = {
-		Name = "Gold Pickaxe",
+	Golden = {
+		Name = "Golden Pickaxe",
 		Damage = 75,
 		Cooldown = 0.3,
 		CashCost = 20_000_000,
-		Image = "rbxassetid://91729525433631",
+		Image = "rbxassetid://89179089129001",
 		Rarity = "Legendary",
 		Order = 5,
 	},
@@ -105,36 +102,45 @@ PickaxesConfig.Items = {
 		Damage = 100,
 		Cooldown = 0.25,
 		CashCost = 150_000_000,
-		Image = "rbxassetid://82044593967967",
+		Image = "rbxassetid://77490909786119",
 		Rarity = "Legendary",
 		Order = 6,
 	},
-	Diamond = {
-		Name = "Diamond Pickaxe",
+	Sapphire = {
+		Name = "Sapphire Pickaxe",
 		Damage = 125,
 		Cooldown = 0.2,
 		CashCost = 1_200_000_000,
-		Image = "rbxassetid://88185633400604",
+		Image = "rbxassetid://133596133465782",
 		Rarity = "Mythic",
 		Order = 7,
 	},
-	Amethyst = {
-		Name = "Amethyst Pickaxe",
+	Ruby = {
+		Name = "Ruby Pickaxe",
 		Damage = 150,
 		Cooldown = 0.15,
 		CashCost = 8_000_000_000,
-		Image = "rbxassetid://78269179719276",
+		Image = "rbxassetid://128641001862070",
 		Rarity = "Cosmic",
 		Order = 8,
 	},
-	Lava = {
-		Name = "Lava Pickaxe",
+	Obsidian = {
+		Name = "Obsidian Pickaxe",
 		Damage = 200,
 		Cooldown = 0.1,
 		CashCost = 50_000_000_000,
-		Image = "rbxassetid://96969865841749",
+		Image = "rbxassetid://126004116442062",
 		Rarity = "Secret",
 		Order = 9,
+	},
+	Frost = {
+		Name = "Frost Pickaxe",
+		Damage = 250,
+		Cooldown = 0.08,
+		CashCost = 300_000_000_000,
+		Image = "rbxassetid://93564620815677",
+		Rarity = "Eternal",
+		Order = 10,
 	},
 } :: { [string]: Item }
 

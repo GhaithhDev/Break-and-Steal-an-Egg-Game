@@ -146,7 +146,7 @@ end
 function PickaxesController.Start()
 	local frame = UIRef.Await({ "Main", "Frames", "PickaxesFrame" })
 	local list = frame:WaitForChild("ScrollingFrame") :: ScrollingFrame
-	local template = list:WaitForChild("UIListLayout"):WaitForChild("Template") :: Frame
+	local template = list:WaitForChild("UIGridLayout"):WaitForChild("Template") :: Frame
 
 	local lastStatus = nil
 	local refreshStatus -- forward-declared: button handlers below close over this
