@@ -1,26 +1,22 @@
 --[[
 	TreadmillService
 
-	Owns three things:
-	  1. RequestTreadmillUpgrade: validates ownership + level cap + Cash cost,
-	     increments PlayerData.TreadmillLevel (client reacts via the synced
-	     NumberValue - no response remote needed). Also registers the next
-	     level's cost with AffordabilityService, which fires the "You can now
-	     upgrade your treadmill!" toast and drives the "!" over the sign.
-	  2. Proximity lock: when a plot owner's character overlaps their current
+	Owns three things (buying the next treadmill level, with Cash or Robux, is
+	Plot/TreadmillUpgrades/TreadmillUpgradeService's):
+	  1. Proximity lock: when a plot owner's character overlaps their current
 	     TreadmillLevel model's own bounding box at the TreadmillCFrame
 	     marker, they're teleported on top and held there (position
 	     re-anchored every Heartbeat) until they jump, gaining
 	     TreadmillConfig.Levels[TreadmillLevel].SpeedPerSecond into
 	     PlayerData.Speed every SPEED_TICK_INTERVAL while locked.
-	  3. WalkSpeed: independent of standing on a treadmill, every character's
+	  2. WalkSpeed: independent of standing on a treadmill, every character's
 	     Humanoid.WalkSpeed always reflects PlayerData.Speed via
 	     WalkSpeedConfig.ComputeWalkSpeed, applied on CharacterAdded and
 	     re-applied whenever Speed changes - scaled down while they're escaping
 	     with an egg, by the egg's own area (CarrySpeedConfig). This service is
 	     the only writer of a player's WalkSpeed, so anything that changes what
 	     they're carrying calls ApplySpeed rather than touching the Humanoid.
-	  4. x2 boost: RequestX2Boost (fired by X2TreadmillController's tap button)
+	  3. x2 boost: RequestX2Boost (fired by X2TreadmillController's tap button)
 	     doubles the per-tick gain for TreadmillConfig.X2Boost.DURATION and
 	     speeds up the run animation to match. Lock state and boost state are
 	     mirrored to the client as PlayerData.OnTreadmill / TreadmillX2Active
@@ -49,25 +45,18 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local TreadmillConfig = require(ReplicatedStorage.Shared.Configs.TreadmillConfig)
 local WalkSpeedConfig = require(ReplicatedStorage.Shared.Configs.WalkSpeedConfig)
 
---//Modules
-local BigNumber = require(ReplicatedStorage.Shared.Modules.BigNumber)
-local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
-
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 
 --//Services
-local AffordabilityService = require(ServerScriptService.Server.Currency.AffordabilityService)
 local AnimationService = require(ServerScriptService.Server.Animation.AnimationService)
 -- The carried-animal registry. AreaAnimalsService takes this service by
 -- injection (it asks for a WalkSpeed recompute the moment a carry starts or
 -- ends), so requiring it here doesn't close a cycle.
 local AreaAnimalsService = require(ServerScriptService.Server.Animals.AreaAnimalsService)
-local CurrencyService = require(ServerScriptService.Server.Currency.CurrencyService)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
 local MountService = require(ServerScriptService.Server.Mount.MountService)
-local PainPointOffersService = require(ServerScriptService.Server.Monetization.PainPointOffersService)
 local PlotBaseSpawner = require(ServerScriptService.Server.Plot.PlotBaseSpawner)
 local TutorialService = require(ServerScriptService.Server.Tutorial.TutorialService)
 
@@ -88,8 +77,9 @@ local x2NextAllowedAt: { [Player]: number } = {} -- earliest os.clock() a new bo
 local x2BoostToken: { [Player]: number } = {}
 
 -- Same "scan plotSpawns for my Owner attribute" idiom PlotAssignment.ReleasePlot
--- uses - no getter is exported from PlotAssignment to reuse directly.
-local function GetOwnedPlotFolder(player: Player): Instance?
+-- uses - no getter is exported from PlotAssignment to reuse directly. Public so
+-- TreadmillUpgradeService can check plot ownership the same way.
+function TreadmillService.GetOwnedPlotFolder(player: Player): Instance?
 	for _, plotFolder in plotSpawns:GetChildren() do
 		if plotFolder:GetAttribute(PlotConfig.OWNER_ATTRIBUTE) == player.UserId then
 			return plotFolder
@@ -99,7 +89,7 @@ local function GetOwnedPlotFolder(player: Player): Instance?
 end
 
 local function GetTreadmillMarker(player: Player): BasePart?
-	local plotFolder = GetOwnedPlotFolder(player)
+	local plotFolder = TreadmillService.GetOwnedPlotFolder(player)
 	local plotNumber = plotFolder and PlotBaseSpawner.GetPlotNumber(plotFolder)
 	local markers = plotNumber and baseItemsSpawnCFrames:FindFirstChild(plotNumber)
 	return markers and (markers:FindFirstChild("TreadmillCFrame") :: BasePart?)
@@ -434,50 +424,6 @@ local function TickSpeedGain()
 	end
 end
 
-------------------------------------------------------------------------
--- Upgrade remote
-------------------------------------------------------------------------
-
-local function OnRequestUpgrade(player: Player)
-	local plotFolder = GetOwnedPlotFolder(player)
-	if not plotFolder then
-		return
-	end
-
-	local currentLevel = DataManager.Get(player, "TreadmillLevel") or 1
-	if currentLevel >= TreadmillConfig.MAX_LEVEL then
-		return
-	end
-
-	local nextLevel = currentLevel + 1
-	local levelConfig = TreadmillConfig.Levels[nextLevel]
-	if not levelConfig or not levelConfig.UpgradeCost then
-		return
-	end
-
-	if not CurrencyService.TrySpend(player, BigNumber.New(levelConfig.UpgradeCost)) then
-		Notify.Send(player, "error", "Not Enough Money")
-		PainPointOffersService.OfferCash(player, levelConfig.UpgradeCost)
-		return
-	end
-	
-	Notify.Send(player, "success", "Successfully upgraded your treadmill!")
-	DataManager.Set(player, "TreadmillLevel", nextLevel)
-	AffordabilityService.Refresh(player, "TreadmillUpgrade")
-end
-
--- The next level's cost, for the "You can now upgrade your treadmill!" cue -
--- nil at MAX_LEVEL so the "!" goes away for good.
-local function GetNextUpgrade(player: Player): (string?, number?)
-	local currentLevel = DataManager.Get(player, "TreadmillLevel") or 1
-	if currentLevel >= TreadmillConfig.MAX_LEVEL then
-		return nil
-	end
-	local nextLevel = currentLevel + 1
-	local levelConfig = TreadmillConfig.Levels[nextLevel]
-	return tostring(nextLevel), levelConfig and levelConfig.UpgradeCost
-end
-
 function TreadmillService.Start(Services)
 
 	SpeedPassService = Services.SpeedPassService
@@ -500,9 +446,7 @@ function TreadmillService.Start(Services)
 		x2BoostToken[player] = nil
 	end)
 
-	Net:Connect(RemoteConfig.Treadmill.RequestUpgrade.Name, OnRequestUpgrade)
 	Net:Connect(RemoteConfig.Treadmill.RequestX2Boost.Name, OnRequestX2Boost)
-	AffordabilityService.Register("TreadmillUpgrade", "You can now upgrade your treadmill!", GetNextUpgrade)
 
 	RunService.Heartbeat:Connect(Update)
 	task.spawn(function()

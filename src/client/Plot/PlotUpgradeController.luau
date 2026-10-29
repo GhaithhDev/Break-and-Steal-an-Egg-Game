@@ -6,8 +6,9 @@
 	marker, purely client-side - this Instance only ever exists in the local
 	player's own Instance tree, never replicated or visible to anyone else
 	(same convention as TreadmillController's UpgradeTreadmillSign). Wires
-	its button (the SurfaceGui lives on the sign's Anchor part) to fire the
-	base-upgrade remote, hangs the "you can afford this" "!" off that same
+	its two buttons (the SurfaceGui lives on the sign's Anchor part) -
+	CashFrame to the Cash base-upgrade remote, RobuxFrame to the Robux one,
+	both handled by PlotUpgradeService - hangs the "you can afford this" "!" off that same
 	Anchor through AffordNoticeController, and refreshes the price/level
 	text whenever PlayerData.BaseLevel changes. The base model itself needs
 	no client handling here - PlotBaseSpawner.SpawnBase respawns a real,
@@ -22,12 +23,16 @@ local Workspace = game:GetService("Workspace")
 --//Configs
 local AffordabilityConfig = require(ReplicatedStorage.Shared.Configs.AffordabilityConfig)
 local BaseUpgradesConfig = require(ReplicatedStorage.Shared.Configs.BaseUpgradesConfig)
+local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
 local PlotConfig = require(ReplicatedStorage.Shared.Configs.PlotConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
+
+--//Utils
+local MonetizationUtils = require(ReplicatedStorage.Shared.Utils.MonetizationUtils)
 
 --//Controllers
 local AffordNoticeController = require(script.Parent.Parent.UI.AffordNoticeController)
@@ -40,7 +45,7 @@ local localPlayer = Players.LocalPlayer
 local PlotUpgradeController = {}
 
 local setupContainer: Folder? = nil -- holds this session's cloned sign; recreated on every (re)assignment
-local upgradeSignGui: { Price: TextLabel, Counter: TextLabel } | nil = nil
+local upgradeSignGui: { Price: TextLabel, Counter: TextLabel, RobuxFrame: GuiObject, RobuxPrice: TextLabel } | nil = nil
 local ownedPlotFolder: Instance? = nil -- the plot setupContainer currently belongs to, if any
 
 local function ClearSetup()
@@ -52,16 +57,22 @@ local function ClearSetup()
 	ownedPlotFolder = nil
 end
 
+-- The Robux button shows the next level's product price ("-" while it's a 0
+-- placeholder) and hides at MAX_LEVEL.
 local function RefreshSignText(level: number)
 	if not upgradeSignGui then
 		return
 	end
-	if level >= BaseUpgradesConfig.MAX_LEVEL then
+	local maxed = level >= BaseUpgradesConfig.MAX_LEVEL
+	local nextLevel = level + 1
+	local productId = if maxed then nil else MonetizationUtils.GetLevelProductId(MonetizationConfig.DevProducts.BaseUpgrade, nextLevel)
+	MonetizationUtils.ShowProductPrice(upgradeSignGui.RobuxPrice, productId, "-")
+	upgradeSignGui.RobuxFrame.Visible = not maxed
+	if maxed then
 		upgradeSignGui.Price.Text = "MAX"
 		upgradeSignGui.Counter.Text = `{level} (MAX)`
 		return
 	end
-	local nextLevel = level + 1
 	upgradeSignGui.Price.Text = `${NumberFormat.Format(BaseUpgradesConfig.Levels[nextLevel].UpgradeCost)}`
 	upgradeSignGui.Counter.Text = `{level} > {nextLevel}`
 end
@@ -88,13 +99,19 @@ local function SpawnUpgradeSignSetup(plotFolder: Instance)
 
 	local signAnchor = upgradeSign.Anchor :: BasePart
 	local frame = signAnchor.SurfaceGui.Frame
-	local upgradeButton = frame.UpgradeButton :: TextButton
+	local cashButton = frame.CashFrame.UpgradeButton :: TextButton
+	local robuxButton = frame.RobuxFrame.UpgradeButton :: TextButton
 	upgradeSignGui = {
-		Price = upgradeButton.UpgradePrice :: TextLabel,
-		Counter = frame.Frame.UpgradeCounter :: TextLabel,
+		Price = cashButton.UpgradePrice :: TextLabel,
+		Counter = cashButton.UpgradeCounter :: TextLabel,
+		RobuxFrame = frame.RobuxFrame :: GuiObject,
+		RobuxPrice = robuxButton.UpgradePrice :: TextLabel,
 	}
-	upgradeButton.Activated:Connect(function()
+	cashButton.Activated:Connect(function()
 		Net:RemoteEvent(RemoteConfig.Base.RequestUpgrade.Name):FireServer()
+	end)
+	robuxButton.Activated:Connect(function()
+		Net:RemoteEvent(RemoteConfig.Base.RequestRobuxUpgrade.Name):FireServer()
 	end)
 	-- Goes away with the sign (it's parented under the Anchor), so ClearSetup
 	-- needs nothing extra.
