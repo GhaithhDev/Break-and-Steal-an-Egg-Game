@@ -81,6 +81,11 @@ local PainPointOffersService = require(ServerScriptService.Server.Monetization.P
 local EggGuardAssets = ReplicatedStorage.Shared.Assets.Animals
 local IceCrystalTemplate = ReplicatedStorage.Shared.Assets.IceCrystal -- Model whose PrimaryPart is the single crystal MeshPart
 
+-- The difficulty billboard (e.g. "😱 Nightmare") authored, disabled, on each
+-- guard species' template. The same templates are cloned as base animals and pets too, so it
+-- stays off there and only a spawned guard switches it on.
+local DIFFICULTY_GUI_NAME = "Difficulty"
+
 local EggGuardsService = {}
 
 local eggGuardsFolder: Folder?
@@ -669,8 +674,9 @@ local function wander(state)
 
 	-- A chase can end anywhere on the map. Off its own floor the guard hurries
 	-- home at its chase speed, and the give-up clock doesn't run - the walk
-	-- home takes as long as it takes. On the floor it strolls.
-	local isHome = AreaEggsService.IsPositionInArea(state.root.Position, state.area, 0, EggGuardsConfig.AREA_MAX_HEIGHT)
+	-- home takes as long as it takes. Over its floor (XZ only - a big guard's
+	-- root rides well above AREA_MAX_HEIGHT) it strolls.
+	local isHome = AreaEggsService.IsPositionInArea(state.root.Position, state.area, 0)
 	if state.humanoid then
 		state.humanoid.WalkSpeed = if isHome then EggGuardsConfig.WANDER_SPEED else state.chaseSpeed
 	end
@@ -844,6 +850,14 @@ local function getAgentHeight(model: Model)
 	return model:GetExtentsSize().Y
 end
 
+local function showDifficulty(model: Model)
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BillboardGui") and descendant.Name == DIFFICULTY_GUI_NAME then
+			descendant.Enabled = true
+		end
+	end
+end
+
 local function spawnEggGuardAt(part: BasePart)
 	local template = EggGuardAssets:FindFirstChild(part.Name)
 	if not template or not template:IsA("Model") then
@@ -883,6 +897,7 @@ local function spawnEggGuardAt(part: BasePart)
 	state.wanderPauseUntil = nil
 	state.catchCooldowns = {}
 	state.area = area
+	showDifficulty(state.model)
 
 	-- Territory is the area's floor part; without one there's nowhere to
 	-- wander, so this guard stands at its spawn point between chases. Spawned
