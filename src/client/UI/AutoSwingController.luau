@@ -11,8 +11,10 @@
 	when the value comes back, rather than flipping optimistically and lying if
 	the write never lands. One round trip of latency buys one source of truth.
 
-	The button only shows while a pickaxe is held (PickaxeController.EquippedChanged);
-	the F keybind works either way, so the saved choice can still be flipped.
+	The button only shows while a pickaxe is held (PickaxeController.EquippedChanged)
+	and the player isn't on their treadmill - HUD.MiniGames takes its spot there
+	(MiniGamesController). The F keybind works either way, so the saved choice
+	can still be flipped.
 
 	Nothing here yields. The HUD ScreenGui routinely replicates seconds after
 	Main, and auto swinging shouldn't wait on an icon to start working - so the
@@ -28,6 +30,7 @@ local UserInputService = game:GetService("UserInputService")
 --//Configs
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local PickaxesConfig = require(ReplicatedStorage.Shared.Configs.PickaxesConfig)
+local TreadmillConfig = require(ReplicatedStorage.Shared.Configs.TreadmillConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
@@ -44,6 +47,7 @@ local OFF_TEXT = "Auto Swing : OFF"
 --//Cache
 local enabled = false
 local ready = false -- PlayerData.AutoSwing has landed at least once
+local onTreadmill = false
 local button: GuiButton? = nil
 
 local AutoSwingController = {}
@@ -62,6 +66,12 @@ local function ApplyVisuals()
 	button.ReadyShade.Visible = enabled
 	button.NotReadyShade.Visible = not enabled
 	main.TextLabel.Text = if enabled then ON_TEXT else OFF_TEXT
+end
+
+local function UpdateVisibility()
+	if button then
+		button.Visible = PickaxeController.IsEquipped() and not onTreadmill
+	end
 end
 
 -- Flip-or-set, so the icon and the keybind share one path.
@@ -83,6 +93,11 @@ function AutoSwingController.Start()
 		enabled = value == true
 		PickaxeController.SetAutoSwing(enabled)
 		ApplyVisuals()
+	end)
+
+	PlayerDataClient.Observe(TreadmillConfig.X2Boost.ON_TREADMILL_VALUE, function(value)
+		onTreadmill = value == true
+		UpdateVisibility()
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -111,10 +126,8 @@ function AutoSwingController.Start()
 		UpdateShortcut()
 		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(UpdateShortcut)
 
-		toggle.Visible = PickaxeController.IsEquipped()
-		PickaxeController.EquippedChanged:Connect(function(isEquipped: boolean)
-			toggle.Visible = isEquipped
-		end)
+		UpdateVisibility()
+		PickaxeController.EquippedChanged:Connect(UpdateVisibility)
 
 		-- Catch up with whatever already replicated before the icon got here.
 		ApplyVisuals()

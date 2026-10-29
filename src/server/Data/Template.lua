@@ -30,6 +30,8 @@ local Template = {
 	EquippedPickaxe = "",
 	-- HUD Auto Swing toggle: keep swinging the pickaxe while an egg is in range.
 	AutoSwing = true,
+	-- Most pipes passed in one Flappy Bird run (MiniGamesService).
+	FlappyBest = 0,
 
 	DiscoveredAnimals = {},
 	ClaimedIndexRewards = {}, -- keyed by animal name, one Cash/Speed claim each

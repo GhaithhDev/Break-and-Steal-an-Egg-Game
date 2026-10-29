@@ -96,11 +96,19 @@ return {
 
 	Treadmill = {
 		RequestUpgrade = { Name = "RequestTreadmillUpgrade", Type = "Event" }, -- Client to server
+		RequestRobuxUpgrade = { Name = "RequestTreadmillRobuxUpgrade", Type = "Event" }, -- Client to server; prompts the next level's dev product
 		RequestX2Boost = { Name = "RequestTreadmillX2Boost", Type = "Event" }, -- Client to server; answered via PlayerData.TreadmillX2Active
 	},
 
 	Base = {
 		RequestUpgrade = { Name = "RequestBaseUpgrade", Type = "Event" }, -- Client to server
+		RequestRobuxUpgrade = { Name = "RequestBaseRobuxUpgrade", Type = "Event" }, -- Client to server; prompts the next level's dev product
+	},
+
+	MiniGames = {
+		StartFlappyRun = { Name = "StartFlappyRun", Type = "Event" }, -- Client to server, on a run's first flap
+		-- Function (pipes) -> { Reward, Best }?, nil when there was no run to finish.
+		FinishFlappyRun = { Name = "FinishFlappyRun", Type = "Function" },
 	},
 
 	FreeGifts = {
